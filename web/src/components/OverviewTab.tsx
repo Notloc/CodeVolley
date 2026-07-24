@@ -13,6 +13,18 @@ const SEVERITIES: Severity[] = ["issue", "suggestion", "question", "nit", "prais
 // enough to orient the reader; the header link covers "I need more context".
 const SNIPPET_CONTEXT = 4;
 
+// Sidebar tally. Resolvable types read as an open/total fraction (what's left
+// to resolve); praise and other non-resolvable types show a plain count. When
+// nothing is open the fraction dims to signal "all done".
+function TypeCount({ open, total, resolvable }: { open: number; total: number; resolvable: boolean }) {
+  if (!resolvable) return <span className="type-count">{total}</span>;
+  return (
+    <span className={`type-count fraction${open === 0 ? " done" : ""}`}>
+      <span className="count-open">{open}</span>/{total}
+    </span>
+  );
+}
+
 function createdAtMs(t: Thread): number {
   return t.comments.length > 0 ? Date.parse(t.comments[0].createdAt) : 0;
 }
@@ -321,11 +333,23 @@ export function OverviewTab({
   };
   const filtered = entries.filter(matchesFilter);
 
+  // Per-severity tallies: `open` is unresolved work left (open + resolvable —
+  // praise never counts, see isResolvable), `total` is every thread of that
+  // type. Rendered as an open/total fraction so the sidebar reads as progress.
   const typeCounts = useMemo(() => {
-    const counts = new Map<Severity, number>();
-    for (const t of threads) counts.set(t.severity, (counts.get(t.severity) ?? 0) + 1);
+    const counts = new Map<Severity, { open: number; total: number }>();
+    for (const t of threads) {
+      const c = counts.get(t.severity) ?? { open: 0, total: 0 };
+      c.total += 1;
+      if (t.status === "open" && isResolvable(t)) c.open += 1;
+      counts.set(t.severity, c);
+    }
     return counts;
   }, [threads]);
+  const openTotal = useMemo(
+    () => threads.filter((t) => t.status === "open" && isResolvable(t)).length,
+    [threads],
+  );
 
   // Anti-jarring: entries that arrive while the user is scrolled into the feed
   // (reading or mid-reply) are held out of the list — a sticky "N new" pill
@@ -355,15 +379,18 @@ export function OverviewTab({
       <ul className="type-filter">
         <li className={typeFilter.size === 0 ? "active" : ""} onClick={() => setTypeFilter(new Set())}>
           All threads
-          <span className="type-count">{threads.length}</span>
+          <TypeCount open={openTotal} total={threads.length} resolvable />
         </li>
-        {SEVERITIES.map((s) => (
-          <li key={s} className={typeFilter.has(s) ? "active" : ""} onClick={() => toggleType(s)}>
-            <span className={`type-dot sev-${s}`} />
-            {s}
-            <span className="type-count">{typeCounts.get(s) ?? 0}</span>
-          </li>
-        ))}
+        {SEVERITIES.map((s) => {
+          const c = typeCounts.get(s) ?? { open: 0, total: 0 };
+          return (
+            <li key={s} className={typeFilter.has(s) ? "active" : ""} onClick={() => toggleType(s)}>
+              <span className={`type-dot sev-${s}`} />
+              {s}
+              <TypeCount open={c.open} total={c.total} resolvable={isResolvable({ severity: s } as Thread)} />
+            </li>
+          );
+        })}
       </ul>
       <div className="overview-feed">
         {held.length > 0 && (

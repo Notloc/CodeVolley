@@ -843,7 +843,13 @@ a.thread-ref:hover { background: color-mix(in srgb, #5b8def 26%, transparent); t
 }
 .type-filter li:hover { background: var(--bg-subtle); }
 .type-filter li.active { color: var(--text); background: color-mix(in srgb, currentColor 10%, transparent); }
-.type-count { margin-left: auto; font-size: 0.75rem; opacity: 0.7; }
+.type-count { margin-left: auto; font-size: 0.75rem; opacity: 0.7; font-variant-numeric: tabular-nums; }
+/* Fraction: the open count leads at full weight, the /total trails muted, so
+   the eye lands on what's left to resolve. All-resolved dims the whole thing. */
+.type-count.fraction { opacity: 1; color: var(--text-muted); }
+.type-count.fraction .count-open { color: var(--text); font-weight: 600; }
+.type-count.fraction.done { opacity: 0.55; }
+.type-count.fraction.done .count-open { color: inherit; font-weight: inherit; }
 /* Dots reuse the severity-tag palette so the sidebar keys to the cards. */
 .type-dot { width: 0.55rem; height: 0.55rem; border-radius: 999px; flex-shrink: 0; }
 .type-dot.sev-issue { background: #e5534b; }
