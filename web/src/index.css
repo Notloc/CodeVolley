@@ -11,6 +11,7 @@
   --bg-subtle: #1f232c;      /* subtle fills (hovers, inset rows) */
   --code-bg: #191c24;        /* diff/code surface, distinct from the page */
   --accent: #ff5d9e;         /* brand pink */
+  --approve: #46b6a0;        /* read-through ticks — teal, so it never reads as "added line" green */
 }
 
 body {
@@ -984,3 +985,176 @@ a.thread-ref:hover { background: color-mix(in srgb, #5b8def 26%, transparent); t
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
 }
 .new-threads-pill:hover { background: color-mix(in srgb, var(--accent) 12%, var(--surface)); }
+
+/* ── Read-through tab ──────────────────────────────────────────────────────
+   A checklist pass over the diff: highlight changed lines, tick them off,
+   and the unread ones stay visually loud until nothing's left. Reuses the
+   diff row markup/classes wholesale; only the gutter column and the row
+   states below are new. Progress is client-only (see approvals.ts). */
+.approve-body {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  gap: 1.5rem;
+  align-items: start;
+}
+.approve-main { min-width: 0; }
+
+/* Sidebar: a flat checklist rather than the Details tab's tree — what you
+   want here is "what's left", not repo structure. */
+.approve-sidebar {
+  position: sticky;
+  top: 1.5rem;
+  max-height: calc(100vh - 3rem);
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+.approve-sidebar-title {
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  font-weight: 600;
+  color: var(--text-muted);
+  padding: 0 0.4rem 0.4rem;
+}
+.approve-group-name {
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  font-weight: 600;
+  color: var(--text-muted);
+  padding: 0.5rem 0.4rem 0.1rem;
+}
+.approve-list { list-style: none; padding: 0; margin: 0; }
+.approve-list-item {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-family: ui-monospace, monospace;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  padding: 0.14rem 0.4rem;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.approve-list-item:hover { background: var(--bg-subtle); }
+.approve-list-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+.approve-list-count { color: var(--text-muted); font-size: 0.7rem; }
+.approve-tick { width: 1ch; color: var(--approve); }
+.approve-list-item.done { color: var(--text-muted); }
+.approve-list-item.done .approve-list-count { display: none; }
+.approve-list-item.inert { opacity: 0.45; }
+.approve-list-item.inert .approve-tick { color: var(--text-muted); }
+
+/* Sticky summary bar: total progress, next-unread jump, finished-file filter. */
+.approve-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+  padding: 0.6rem 0.8rem;
+  margin-bottom: 1.25rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.approve-totals { display: flex; align-items: center; gap: 0.7rem; flex: 1; min-width: 0; }
+.approve-headline { font-size: 0.9rem; font-weight: 600; white-space: nowrap; }
+.approve-headline.done { color: var(--approve); }
+.approve-subtle { color: var(--text-muted); font-size: 0.78rem; white-space: nowrap; }
+.approve-tools { display: flex; align-items: center; gap: 0.5rem; }
+.approve-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.approve-reset { color: var(--text-muted); }
+
+.approve-bar {
+  display: inline-block;
+  width: 60px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  overflow: hidden;
+  flex: none;
+}
+.approve-bar.wide { width: 160px; flex: 1; max-width: 220px; }
+.approve-bar-fill { display: block; height: 100%; background: var(--approve); border-radius: 999px; }
+
+/* File header extras (the header itself is the shared .file-section-header). */
+.approve-count { margin-left: auto; font-size: 0.75rem; color: var(--text-muted); font-weight: 500; white-space: nowrap; }
+.approve-section.complete .approve-count { color: var(--approve); }
+.approve-section.complete .file-section-path { color: var(--text-muted); }
+.approve-file-btn {
+  font-size: 0.72rem;
+  padding: 0.1rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.approve-file-btn:hover { color: var(--text); border-color: var(--accent); }
+
+/* One extra gutter column ahead of the shared four for the tick. */
+.approve-table {
+  grid-template-columns: 2.2ch minmax(2.5ch, max-content) minmax(2.5ch, max-content) 1.5ch minmax(max-content, 1fr);
+}
+.approve-mark {
+  text-align: center;
+  user-select: none;
+  font-size: 0.72rem;
+  color: var(--approve);
+}
+.approve-table .line-no { cursor: inherit; }
+.approve-table .line-no:hover { opacity: 0.5; background: none; }
+
+/* Row states. Read lines dim right down — the point of the pass is that
+   whatever still looks loud is whatever you haven't looked at yet. */
+.approve-table .diff-row.approvable { cursor: pointer; }
+.approve-table .diff-row.approvable:hover { box-shadow: inset 3px 0 0 color-mix(in srgb, var(--approve) 55%, transparent); }
+.approve-table .diff-row.approved { opacity: 0.4; box-shadow: inset 3px 0 0 var(--approve); }
+/* Hovering a read line brings it back to full strength, so you can re-read (or
+   untick) it without having to clear the whole run first. */
+.approve-table .diff-row.approved:hover { opacity: 0.8; }
+.approve-table .diff-row.selected {
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+  box-shadow: inset 3px 0 0 var(--accent);
+  opacity: 1;
+}
+
+/* Floating bar for the current highlight. */
+.approve-actionbar {
+  position: fixed;
+  bottom: 1.25rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.5rem 0.75rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 45%);
+}
+.approve-actionbar-count { font-size: 0.82rem; color: var(--text-muted); font-family: ui-monospace, monospace; }
+.approve-primary { border-color: color-mix(in srgb, var(--approve) 60%, transparent); color: var(--approve); }
+.approve-actionbar kbd, .approve-tools kbd {
+  font-family: ui-monospace, monospace;
+  font-size: 0.68rem;
+  padding: 0.02rem 0.3rem;
+  margin-left: 0.3rem;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--text-muted);
+}

@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "./api.js";
+import { ApproveTab } from "./components/ApproveTab.js";
 import { DiffFile } from "./components/DiffFile.js";
 import { FileTree } from "./components/FileTree.js";
 import { LazyMount } from "./components/LazyMount.js";
@@ -128,7 +129,7 @@ const MemoFileSection = memo(
     prev.threadsSig === next.threadsSig,
 );
 
-type Tab = "overview" | "details";
+type Tab = "overview" | "details" | "approve";
 
 function ReviewView({ id }: { id: string }) {
   const [review, setReview] = useState<Review | null>(null);
@@ -138,7 +139,7 @@ function ReviewView({ id }: { id: string }) {
   // Both stay mounted (hidden via CSS) so drafts, expanded gaps, and fetched
   // diffs survive tab flips — only the window scroll needs saving per tab.
   const [tab, setTab] = useState<Tab>("overview");
-  const tabScroll = useRef<Record<Tab, number>>({ overview: 0, details: 0 });
+  const tabScroll = useRef<Record<Tab, number>>({ overview: 0, details: 0, approve: 0 });
   // Overview in-feed focus target (card scroll + expand + flash) — lives here
   // rather than in OverviewTab so thread refs in comment text can drive it.
   const [overviewFocus, setOverviewFocus] = useState<{ id: string; nonce: number }>({ id: "", nonce: 0 });
@@ -380,6 +381,9 @@ function ReviewView({ id }: { id: string }) {
         <button className={`review-tab${tab === "details" ? " active" : ""}`} onClick={() => switchTab("details")}>
           Details
         </button>
+        <button className={`review-tab${tab === "approve" ? " active" : ""}`} onClick={() => switchTab("approve")}>
+          Read-through
+        </button>
       </div>
 
       <div className={tab === "overview" ? undefined : "tab-hidden"}>
@@ -432,6 +436,10 @@ function ReviewView({ id }: { id: string }) {
             ))}
           </div>
         )}
+      </div>
+
+      <div className={tab === "approve" ? undefined : "tab-hidden"}>
+        <ApproveTab reviewId={id} revisionNumber={revision.number} groups={stackGroups} active={tab === "approve"} />
       </div>
 
       {review.status === "closed" && (

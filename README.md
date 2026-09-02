@@ -103,6 +103,15 @@ With all three pieces in place (daemon up, adapter registered, skill installed):
 4. After Claude makes fixes, he submits a new revision; threads re-anchor to the new code and anything that no longer applies is filed under the file's **outdated** badge.
 5. Everything persists in `.codevolley/` at the repo root, so a later Claude session can resume the same review.
 
+### Read-through (checking off what you've read)
+
+The **Read-through** tab is a private reading pass over the same diff — a way to be sure you've actually looked at every changed line, independent of the review conversation.
+
+- **Highlight lines** by clicking one or dragging across a run, then **Mark read** (or press `a`). Only *changed* lines count — context lines aren't part of the tally.
+- **Mark file read** ticks off a whole file at once; the header and the sidebar checklist show `done/total` as you go.
+- **Next unread** (or `n`) jumps to the next line you haven't ticked, continuing from wherever you last clicked and wrapping at the end. **Hide finished** shrinks the stack down to what's left.
+- Progress is **per browser, and invisible to Claude** — it lives in `localStorage`, never touches the daemon, and no MCP tool can see it. Ticks are keyed to file content, so a file Claude *didn't* touch keeps its ticks across a `submit_revision`, while a file that changed comes back unread.
+
 ### Keep the Claude Code window in view
 
 The web UI is only **half the loop** — the reviewer is a live Claude Code session in your terminal, and it needs occasional supervision:
