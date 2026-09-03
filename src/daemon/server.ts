@@ -43,7 +43,7 @@ import {
   submitRevision,
   waitForActivity,
 } from "./reviews-service.js";
-import { readWorkspaceConfig } from "./persistence.js";
+import { getMainRoot, readWorkspaceConfig, type Workspace } from "../shared/workspace.js";
 import { recordHeartbeat, waitForReviewActivity } from "./waiters.js";
 
 // The daemon's cwd is the *reviewed* repo, not CodeVolley's own install
@@ -103,11 +103,11 @@ async function handled<T>(c: Context, fn: () => Promise<T>, successStatus: 200 |
 // these under /internal (actor "claude"), the browser hits the identical
 // shapes under /api (actor "user"). Actor is a closure argument, never
 // client-supplied, so neither caller can spoof the other's identity.
-function registerReviewWriteRoutes(app: Hono, repoRoot: string, prefix: string, actor: Actor): void {
+function registerReviewWriteRoutes(app: Hono, storeDir: string, prefix: string, actor: Actor): void {
   app.post(`${prefix}/reviews/:idOrTitle/threads`, async (c) => {
     const parsed = CreateThreadRequestSchema.safeParse({ ...(await c.req.json()), review: c.req.param("idOrTitle") });
     if (!parsed.success) return c.json({ error: parsed.error.message }, 400);
-    return handled(c, () => createThread(repoRoot, parsed.data, actor), 201);
+    return handled(c, () => createThread(storeDir, parsed.data, actor), 201);
   });
 
   app.post(`${prefix}/reviews/:idOrTitle/threads/:threadId/replies`, async (c) => {
@@ -117,7 +117,7 @@ function registerReviewWriteRoutes(app: Hono, repoRoot: string, prefix: string, 
       thread: c.req.param("threadId"),
     });
     if (!parsed.success) return c.json({ error: parsed.error.message }, 400);
-    return handled(c, () => reply(repoRoot, parsed.data, actor));
+    return handled(c, () => reply(storeDir, parsed.data, actor));
   });
 
   app.patch(`${prefix}/reviews/:idOrTitle/threads/:threadId/comments/:commentId`, async (c) => {
@@ -128,7 +128,7 @@ function registerReviewWriteRoutes(app: Hono, repoRoot: string, prefix: string, 
       comment: c.req.param("commentId"),
     });
     if (!parsed.success) return c.json({ error: parsed.error.message }, 400);
-    return handled(c, () => editComment(repoRoot, parsed.data, actor));
+    return handled(c, () => editComment(storeDir, parsed.data, actor));
   });
 
   app.put(`${prefix}/reviews/:idOrTitle/threads/:threadId/status`, async (c) => {
@@ -138,7 +138,7 @@ function registerReviewWriteRoutes(app: Hono, repoRoot: string, prefix: string, 
       thread: c.req.param("threadId"),
     });
     if (!parsed.success) return c.json({ error: parsed.error.message }, 400);
-    return handled(c, () => setStatus(repoRoot, parsed.data, actor));
+    return handled(c, () => setStatus(storeDir, parsed.data, actor));
   });
 
   app.post(`${prefix}/reviews/:idOrTitle/threads/:threadId/acknowledge`, async (c) => {
@@ -147,7 +147,7 @@ function registerReviewWriteRoutes(app: Hono, repoRoot: string, prefix: string, 
       thread: c.req.param("threadId"),
     });
     if (!parsed.success) return c.json({ error: parsed.error.message }, 400);
-    return handled(c, () => acknowledgeThread(repoRoot, parsed.data, actor));
+    return handled(c, () => acknowledgeThread(storeDir, parsed.data, actor));
   });
 
   app.post(`${prefix}/reviews/:idOrTitle/threads/:threadId/focus`, async (c) => {
@@ -156,23 +156,44 @@ function registerReviewWriteRoutes(app: Hono, repoRoot: string, prefix: string, 
       thread: c.req.param("threadId"),
     });
     if (!parsed.success) return c.json({ error: parsed.error.message }, 400);
-    return handled(c, () => focusThread(repoRoot, parsed.data, actor));
+    return handled(c, () => focusThread(storeDir, parsed.data, actor));
   });
 
   app.post(`${prefix}/reviews/:idOrTitle/notes`, async (c) => {
     const parsed = PostNoteRequestSchema.safeParse({ ...(await c.req.json()), review: c.req.param("idOrTitle") });
     if (!parsed.success) return c.json({ error: parsed.error.message }, 400);
-    return handled(c, () => postNote(repoRoot, parsed.data, actor), 201);
+    return handled(c, () => postNote(storeDir, parsed.data, actor), 201);
   });
 
   app.post(`${prefix}/reviews/:idOrTitle/close`, async (c) => {
     const parsed = CloseReviewRequestSchema.safeParse({ ...(await c.req.json()), review: c.req.param("idOrTitle") });
     if (!parsed.success) return c.json({ error: parsed.error.message }, 400);
-    return handled(c, () => closeReview(repoRoot, parsed.data, actor));
+    return handled(c, () => closeReview(storeDir, parsed.data, actor));
   });
 }
 
-export function createApp(repoRoot: string, port: number): Hono {
+// A request may capture from any checkout of the repository this daemon
+// serves — the main checkout or one of its linked worktrees. Anything else is
+// refused rather than silently diffing a different repository.
+async function resolveCheckout(ws: Workspace, requested: string | undefined): Promise<string> {
+  if (requested === undefined) return ws.checkout;
+  const checkout = path.resolve(requested);
+  let mainRoot: string;
+  try {
+    mainRoot = await getMainRoot(checkout);
+  } catch {
+    throw new ValidationError(`Checkout "${requested}" is not a git checkout.`);
+  }
+  if (mainRoot !== ws.mainRoot) {
+    throw new ValidationError(
+      `Checkout "${requested}" belongs to the repository at ${mainRoot}, but this daemon serves ${ws.mainRoot}. Start a daemon in that repository instead.`,
+    );
+  }
+  return checkout;
+}
+
+export function createApp(ws: Workspace): Hono {
+  const { storeDir, port } = ws;
   const app = new Hono();
 
   app.get("/health", (c) => c.json({ ok: true }));
@@ -184,12 +205,16 @@ export function createApp(repoRoot: string, port: number): Hono {
     return c.json({ ok: true });
   });
 
-  app.get("/internal/reviews", (c) => handled(c, () => listReviews(repoRoot)));
+  app.get("/internal/reviews", (c) => handled(c, () => listReviews(storeDir)));
 
   app.post("/internal/reviews", async (c) => {
     const parsed = CreateReviewRequestSchema.safeParse(await c.req.json());
     if (!parsed.success) return c.json({ error: parsed.error.message }, 400);
-    return handled(c, () => createReview(repoRoot, parsed.data, port), 201);
+    return handled(
+      c,
+      async () => createReview(storeDir, parsed.data, await resolveCheckout(ws, parsed.data.checkout), port),
+      201,
+    );
   });
 
   app.get("/internal/reviews/:idOrTitle", async (c) => {
@@ -200,24 +225,24 @@ export function createApp(repoRoot: string, port: number): Hono {
       path: c.req.query("path") ?? null,
     });
     if (!parsed.success) return c.json({ error: parsed.error.message }, 400);
-    const result = await getReview(repoRoot, parsed.data);
+    const result = await getReview(storeDir, parsed.data);
     if (!result.ok) return c.json({ error: result.error }, 404);
     return c.json(result.review, 200);
   });
 
-  registerReviewWriteRoutes(app, repoRoot, "/internal", "claude");
-  registerReviewWriteRoutes(app, repoRoot, "/api", "user");
+  registerReviewWriteRoutes(app, storeDir, "/internal", "claude");
+  registerReviewWriteRoutes(app, storeDir, "/api", "user");
 
   app.post("/internal/reviews/:idOrTitle/reopen", async (c) => {
     const parsed = ReopenReviewRequestSchema.safeParse({ review: c.req.param("idOrTitle") });
     if (!parsed.success) return c.json({ error: parsed.error.message }, 400);
-    return handled(c, () => reopenReview(repoRoot, parsed.data, "claude"));
+    return handled(c, () => reopenReview(storeDir, parsed.data, "claude"));
   });
 
   app.post("/internal/reviews/:idOrTitle/revisions", async (c) => {
     const parsed = SubmitRevisionRequestSchema.safeParse({ ...(await c.req.json()), review: c.req.param("idOrTitle") });
     if (!parsed.success) return c.json({ error: parsed.error.message }, 400);
-    return handled(c, () => submitRevision(repoRoot, parsed.data, "claude"), 201);
+    return handled(c, () => submitRevision(storeDir, parsed.data, "claude", ws.checkout), 201);
   });
 
   app.get("/internal/reviews/:idOrTitle/wait", async (c) => {
@@ -229,7 +254,7 @@ export function createApp(repoRoot: string, port: number): Hono {
       timeout_seconds: timeoutParam !== undefined ? Number(timeoutParam) : undefined,
     });
     if (!parsed.success) return c.json({ error: parsed.error.message }, 400);
-    return handled(c, () => waitForActivity(repoRoot, parsed.data));
+    return handled(c, () => waitForActivity(storeDir, parsed.data));
   });
 
   app.get("/api/reviews/:idOrTitle/revisions/:number/file", async (c) => {
@@ -239,19 +264,19 @@ export function createApp(repoRoot: string, port: number): Hono {
       path: c.req.query("path"),
     });
     if (!parsed.success) return c.json({ error: parsed.error.message }, 400);
-    return handled(c, () => getFileContent(repoRoot, parsed.data));
+    return handled(c, () => getFileContent(storeDir, parsed.data));
   });
 
-  app.get("/api/config", (c) => handled(c, () => readWorkspaceConfig(repoRoot)));
+  app.get("/api/config", (c) => handled(c, () => readWorkspaceConfig(ws.mainRoot)));
 
-  app.get("/api/reviews/:idOrTitle/presence", (c) => handled(c, () => getPresence(repoRoot, c.req.param("idOrTitle"))));
+  app.get("/api/reviews/:idOrTitle/presence", (c) => handled(c, () => getPresence(storeDir, c.req.param("idOrTitle"))));
 
-  app.get("/api/reviews/:idOrTitle/events", (c) => handled(c, () => getReviewEvents(repoRoot, c.req.param("idOrTitle"))));
+  app.get("/api/reviews/:idOrTitle/events", (c) => handled(c, () => getReviewEvents(storeDir, c.req.param("idOrTitle"))));
 
   // UI-only: the "Done for now" button (§5). No MCP tool mirrors this — it's
   // inherently a user action; Claude just observes it via wait_for_activity.
   app.post("/api/reviews/:idOrTitle/done", async (c) => {
-    return handled(c, () => markUserDone(repoRoot, c.req.param("idOrTitle")));
+    return handled(c, () => markUserDone(storeDir, c.req.param("idOrTitle")));
   });
 
   // Live event stream for the browser (§5 "Liveness"). Unlike
@@ -270,7 +295,7 @@ export function createApp(repoRoot: string, port: number): Hono {
       while (!aborted) {
         let review;
         try {
-          review = await resolveAndReadReview(repoRoot, idOrTitle);
+          review = await resolveAndReadReview(storeDir, idOrTitle);
         } catch {
           break; // review deleted/renamed out from under the stream — just end it
         }

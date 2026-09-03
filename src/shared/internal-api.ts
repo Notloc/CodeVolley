@@ -17,6 +17,8 @@ export type WorkspaceSection = z.infer<typeof WorkspaceSectionSchema>;
 
 export const WorkspaceConfigSchema = z.object({
   sections: z.array(WorkspaceSectionSchema).default([]),
+  // Pins the daemon port for this repository; see shared/workspace.ts for precedence.
+  port: z.number().int().min(1).max(65535).optional(),
 });
 export type WorkspaceConfig = z.infer<typeof WorkspaceConfigSchema>;
 
@@ -25,6 +27,8 @@ export const ReviewSummarySchema = z.object({
   title: z.string(),
   status: ReviewSchema.shape.status,
   createdAt: z.string(),
+  // Absent on reviews created before checkouts were recorded.
+  checkout: z.string().optional(),
 });
 export type ReviewSummary = z.infer<typeof ReviewSummarySchema>;
 
@@ -36,6 +40,10 @@ export const CreateReviewRequestSchema = z.object({
   base: z.string().min(1),
   head: z.string().min(1).default("WORKTREE"),
   paths: z.array(z.string()).optional(),
+  // Absolute path of the checkout (main or linked worktree) to capture from.
+  // The adapter fills this from its own cwd; defaults to the daemon's launch
+  // checkout. Must belong to the repository the daemon serves.
+  checkout: z.string().min(1).optional(),
 });
 export type CreateReviewRequest = z.infer<typeof CreateReviewRequestSchema>;
 

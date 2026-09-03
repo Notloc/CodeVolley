@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { generateReviewId } from "../shared/id.js";
 import {
   type AcknowledgeThreadRequest,
@@ -59,16 +60,16 @@ import { isListening, isOnline, setListening, waitForReviewActivity } from "./wa
 
 export { GitError };
 
-export async function resolveAndReadReview(repoRoot: string, idOrTitle: string): Promise<StoredReview> {
-  const id = await resolveReviewId(repoRoot, idOrTitle);
+export async function resolveAndReadReview(storeDir: string, idOrTitle: string): Promise<StoredReview> {
+  const id = await resolveReviewId(storeDir, idOrTitle);
   if (!id) {
-    const index = await readIndex(repoRoot);
+    const index = await readIndex(storeDir);
     const known = index.map((e) => `${e.id} ("${e.title}")`).join(", ") || "(none)";
     throw new NotFoundError(`Unknown review "${idOrTitle}". Known reviews: ${known}`);
   }
-  const stored = await readReview(repoRoot, id);
+  const stored = await readReview(storeDir, id);
   if (!stored) {
-    throw new NotFoundError(`Review "${id}" is indexed but its file is missing from .codevolley/reviews/.`);
+    throw new NotFoundError(`Review "${id}" is indexed but its file is missing from the review store.`);
   }
   return stored;
 }
@@ -106,18 +107,21 @@ function toStoredFiles(files: CapturedFile[], blobs: Record<string, string>): St
   }));
 }
 
+// `checkout` is the working tree to capture from — already validated by the
+// caller as belonging to the repository this store serves.
 export async function createReview(
-  repoRoot: string,
+  storeDir: string,
   req: CreateReviewRequest,
+  checkout: string,
   port: number,
 ): Promise<CreateReviewResponse> {
-  const capture = await captureDiff(repoRoot, req.base, req.head, req.paths ?? []);
+  const capture = await captureDiff(checkout, req.base, req.head, req.paths ?? []);
   const blobs: Record<string, string> = {};
 
   let id: string;
   for (;;) {
     id = generateReviewId();
-    if (!(await readReview(repoRoot, id))) break;
+    if (!(await readReview(storeDir, id))) break;
   }
 
   const now = new Date().toISOString();
@@ -139,6 +143,7 @@ export async function createReview(
     status: "open",
     createdAt: now,
     url,
+    checkout,
     revisions: [revision],
     threads: [],
     notes: [],
@@ -149,7 +154,7 @@ export async function createReview(
     _noteSeq: 0,
   };
 
-  await writeReview(repoRoot, review);
+  await writeReview(storeDir, review);
 
   return {
     id,
@@ -164,20 +169,20 @@ export type GetReviewResult = { ok: true; review: Review } | { ok: false; error:
 
 // The multi-review picker (design doc §5): every review persisted under
 // .codevolley/, newest first.
-export async function listReviews(repoRoot: string): Promise<ListReviewsResponse> {
-  const index = await readIndex(repoRoot);
+export async function listReviews(storeDir: string): Promise<ListReviewsResponse> {
+  const index = await readIndex(storeDir);
   return [...index].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
-export async function getReview(repoRoot: string, req: GetReviewRequest): Promise<GetReviewResult> {
-  const id = await resolveReviewId(repoRoot, req.review);
+export async function getReview(storeDir: string, req: GetReviewRequest): Promise<GetReviewResult> {
+  const id = await resolveReviewId(storeDir, req.review);
   if (!id) {
-    const index = await readIndex(repoRoot);
+    const index = await readIndex(storeDir);
     const known = index.map((e) => `${e.id} ("${e.title}")`).join(", ") || "(none)";
     return { ok: false, error: `Unknown review "${req.review}". Known reviews: ${known}` };
   }
 
-  const stored = await readReview(repoRoot, id);
+  const stored = await readReview(storeDir, id);
   if (!stored) {
     return { ok: false, error: `Review "${id}" is indexed but its file is missing from .codevolley/reviews/.` };
   }
@@ -199,11 +204,11 @@ export async function getReview(repoRoot: string, req: GetReviewRequest): Promis
 
 // Anchors against the latest revision (design doc §3: create_thread).
 export async function createThread(
-  repoRoot: string,
+  storeDir: string,
   req: CreateThreadRequest,
   actor: Actor,
 ): Promise<CreateThreadResponse> {
-  const review = await resolveAndReadReview(repoRoot, req.review);
+  const review = await resolveAndReadReview(storeDir, req.review);
   assertWritable(review);
 
   const latestRevision = review.revisions[review.revisions.length - 1];
@@ -260,13 +265,13 @@ export async function createThread(
   review.threads.push(thread);
 
   appendEvent(review, actor, "thread_created", ThreadSchema.parse(thread));
-  await writeReview(repoRoot, review);
+  await writeReview(storeDir, review);
 
   return { thread: thread.id };
 }
 
-export async function reply(repoRoot: string, req: ReplyRequest, actor: Actor): Promise<ReplyResponse> {
-  const review = await resolveAndReadReview(repoRoot, req.review);
+export async function reply(storeDir: string, req: ReplyRequest, actor: Actor): Promise<ReplyResponse> {
+  const review = await resolveAndReadReview(storeDir, req.review);
   assertWritable(review);
   const thread = findThreadOrThrow(review, req.thread);
 
@@ -290,14 +295,14 @@ export async function reply(repoRoot: string, req: ReplyRequest, actor: Actor): 
     });
   }
 
-  await writeReview(repoRoot, review);
+  await writeReview(storeDir, review);
   return { thread: thread.id, status: thread.status };
 }
 
 // Truncates the thread: every comment after the edited one is discarded
 // (design doc §3: edit_comment). Only the comment's own author may edit it.
-export async function editComment(repoRoot: string, req: EditCommentRequest, actor: Actor): Promise<EditCommentResponse> {
-  const review = await resolveAndReadReview(repoRoot, req.review);
+export async function editComment(storeDir: string, req: EditCommentRequest, actor: Actor): Promise<EditCommentResponse> {
+  const review = await resolveAndReadReview(storeDir, req.review);
   assertWritable(review);
   const thread = findThreadOrThrow(review, req.thread);
 
@@ -316,13 +321,13 @@ export async function editComment(repoRoot: string, req: EditCommentRequest, act
   thread.comments = thread.comments.slice(0, idx + 1);
 
   appendEvent(review, actor, "comment_edited", { thread: ThreadSchema.parse(thread), comment: target, truncated });
-  await writeReview(repoRoot, review);
+  await writeReview(storeDir, review);
 
   return { thread: thread.id, comments: thread.comments };
 }
 
-export async function setStatus(repoRoot: string, req: SetStatusRequest, actor: Actor): Promise<SetStatusResponse> {
-  const review = await resolveAndReadReview(repoRoot, req.review);
+export async function setStatus(storeDir: string, req: SetStatusRequest, actor: Actor): Promise<SetStatusResponse> {
+  const review = await resolveAndReadReview(storeDir, req.review);
   assertWritable(review);
   const thread = findThreadOrThrow(review, req.thread);
 
@@ -340,7 +345,7 @@ export async function setStatus(repoRoot: string, req: SetStatusRequest, actor: 
     title: thread.title,
   });
 
-  await writeReview(repoRoot, review);
+  await writeReview(storeDir, review);
   return { thread: thread.id, status: thread.status };
 }
 
@@ -348,11 +353,11 @@ export async function setStatus(repoRoot: string, req: SetStatusRequest, actor: 
 // user's message warrants no reply (design: Claude can dismiss it). No-op on
 // status, so the thread stays open/resolved as-is.
 export async function acknowledgeThread(
-  repoRoot: string,
+  storeDir: string,
   req: AcknowledgeThreadRequest,
   actor: Actor,
 ): Promise<AcknowledgeThreadResponse> {
-  const review = await resolveAndReadReview(repoRoot, req.review);
+  const review = await resolveAndReadReview(storeDir, req.review);
   assertWritable(review);
   const thread = findThreadOrThrow(review, req.thread);
 
@@ -364,7 +369,7 @@ export async function acknowledgeThread(
     title: thread.title,
   });
 
-  await writeReview(repoRoot, review);
+  await writeReview(storeDir, review);
   return { thread: thread.id, awaitingClaude: thread.awaitingClaude };
 }
 
@@ -376,8 +381,8 @@ const SINGLE_FOCUS = true;
 // Claude declares the thread he's turning his attention to (design: the UI's
 // "Claude is thinking…" indicator). The flag ends when he replies, closes,
 // or acknowledges the thread — or focuses the next one.
-export async function focusThread(repoRoot: string, req: FocusThreadRequest, actor: Actor): Promise<FocusThreadResponse> {
-  const review = await resolveAndReadReview(repoRoot, req.review);
+export async function focusThread(storeDir: string, req: FocusThreadRequest, actor: Actor): Promise<FocusThreadResponse> {
+  const review = await resolveAndReadReview(storeDir, req.review);
   assertWritable(review);
   const thread = findThreadOrThrow(review, req.thread);
 
@@ -398,44 +403,44 @@ export async function focusThread(repoRoot: string, req: FocusThreadRequest, act
     unfocused,
   });
 
-  await writeReview(repoRoot, review);
+  await writeReview(storeDir, review);
   return { thread: thread.id, claudeThinking: true, unfocused };
 }
 
-export async function postNote(repoRoot: string, req: PostNoteRequest, actor: Actor): Promise<PostNoteResponse> {
-  const review = await resolveAndReadReview(repoRoot, req.review);
+export async function postNote(storeDir: string, req: PostNoteRequest, actor: Actor): Promise<PostNoteResponse> {
+  const review = await resolveAndReadReview(storeDir, req.review);
   assertWritable(review);
 
   const note: Note = { id: nextNoteId(review), author: actor, kind: req.kind, body: req.body, createdAt: new Date().toISOString() };
   review.notes.push(note);
   appendEvent(review, actor, "note_added", note);
 
-  await writeReview(repoRoot, review);
+  await writeReview(storeDir, review);
   return { note: note.id };
 }
 
 // Posts the summary as a `summary` note, sets status closed (design doc §3:
 // close_review). No writable guard — closing an already-closed review is a
 // harmless no-op re-close, not an error.
-export async function closeReview(repoRoot: string, req: CloseReviewRequest, actor: Actor): Promise<CloseReviewResponse> {
-  const review = await resolveAndReadReview(repoRoot, req.review);
+export async function closeReview(storeDir: string, req: CloseReviewRequest, actor: Actor): Promise<CloseReviewResponse> {
+  const review = await resolveAndReadReview(storeDir, req.review);
 
   const note: Note = { id: nextNoteId(review), author: actor, kind: "summary", body: req.summary, createdAt: new Date().toISOString() };
   review.notes.push(note);
   review.status = "closed";
 
   appendEvent(review, actor, "review_closed", { summary: req.summary });
-  await writeReview(repoRoot, review);
+  await writeReview(storeDir, review);
 
   return { review: review.id, status: "closed" };
 }
 
-export async function reopenReview(repoRoot: string, req: ReopenReviewRequest, actor: Actor): Promise<ReopenReviewResponse> {
-  const review = await resolveAndReadReview(repoRoot, req.review);
+export async function reopenReview(storeDir: string, req: ReopenReviewRequest, actor: Actor): Promise<ReopenReviewResponse> {
+  const review = await resolveAndReadReview(storeDir, req.review);
 
   review.status = "open";
   appendEvent(review, actor, "review_reopened", {});
-  await writeReview(repoRoot, review);
+  await writeReview(storeDir, review);
 
   return { review: review.id, status: "open" };
 }
@@ -444,11 +449,11 @@ export async function reopenReview(repoRoot: string, req: ReopenReviewRequest, a
 // §3: wait_for_activity). Re-reads from disk each wake because writeReview
 // is the sole writer and its atomic rename means every read sees a fully
 // consistent snapshot — never a torn write.
-export async function waitForActivity(repoRoot: string, req: WaitForActivityRequest): Promise<WaitForActivityResponse> {
+export async function waitForActivity(storeDir: string, req: WaitForActivityRequest): Promise<WaitForActivityResponse> {
   const timeoutSeconds = Math.min(req.timeout_seconds ?? WAIT_FOR_ACTIVITY_DEFAULT_TIMEOUT_SECONDS, WAIT_FOR_ACTIVITY_MAX_TIMEOUT_SECONDS);
   const deadline = Date.now() + timeoutSeconds * 1000;
 
-  const initial = await resolveAndReadReview(repoRoot, req.review);
+  const initial = await resolveAndReadReview(storeDir, req.review);
   if (req.after > initial.lastSeq) {
     throw new ValidationError(
       `"after" (${req.after}) is greater than review "${initial.id}"'s current lastSeq (${initial.lastSeq}) — a cursor from the future indicates a bug.`,
@@ -470,7 +475,7 @@ export async function waitForActivity(repoRoot: string, req: WaitForActivityRequ
       }
 
       await waitForReviewActivity(review.id, remainingMs);
-      review = await resolveAndReadReview(repoRoot, req.review);
+      review = await resolveAndReadReview(storeDir, req.review);
     }
   } finally {
     setListening(initial.id, false);
@@ -480,16 +485,16 @@ export async function waitForActivity(repoRoot: string, req: WaitForActivityRequ
 // Presence (design doc §5) — whether a wait_for_activity call is currently
 // parked on this review. Resolves id-or-title first since `isListening` is
 // keyed by canonical review id.
-export async function getPresence(repoRoot: string, reviewIdOrTitle: string): Promise<{ listening: boolean; online: boolean }> {
-  const review = await resolveAndReadReview(repoRoot, reviewIdOrTitle);
+export async function getPresence(storeDir: string, reviewIdOrTitle: string): Promise<{ listening: boolean; online: boolean }> {
+  const review = await resolveAndReadReview(storeDir, reviewIdOrTitle);
   return { listening: isListening(review.id), online: isOnline() };
 }
 
 // The persisted event log, for the web UI's activity timeline. projectReview
 // strips events from the review payload (they're storage detail for the
 // tools), so the UI fetches them separately.
-export async function getReviewEvents(repoRoot: string, reviewIdOrTitle: string): Promise<Event[]> {
-  const review = await resolveAndReadReview(repoRoot, reviewIdOrTitle);
+export async function getReviewEvents(storeDir: string, reviewIdOrTitle: string): Promise<Event[]> {
+  const review = await resolveAndReadReview(storeDir, reviewIdOrTitle);
   return review.events;
 }
 
@@ -498,14 +503,28 @@ export async function getReviewEvents(repoRoot: string, reviewIdOrTitle: string)
 // values — WORKTREE is always re-captured fresh even when unchanged.
 // Submitting to a closed review reopens it implicitly, since submitting new
 // work is itself an unambiguous signal to reopen.
-export async function submitRevision(repoRoot: string, req: SubmitRevisionRequest, actor: Actor): Promise<SubmitRevisionResponse> {
-  const review = await resolveAndReadReview(repoRoot, req.review);
+// The new revision is captured from the checkout the review was created in;
+// `defaultCheckout` covers reviews that predate checkouts being recorded.
+export async function submitRevision(
+  storeDir: string,
+  req: SubmitRevisionRequest,
+  actor: Actor,
+  defaultCheckout: string,
+): Promise<SubmitRevisionResponse> {
+  const review = await resolveAndReadReview(storeDir, req.review);
   const previous = review.revisions[review.revisions.length - 1];
+
+  const checkout = review.checkout ?? defaultCheckout;
+  if (!existsSync(checkout)) {
+    throw new ValidationError(
+      `Review "${review.id}" was captured from ${checkout}, which no longer exists (worktree removed?). Its existing revisions are still readable, but a new one can't be captured.`,
+    );
+  }
 
   const base = req.base ?? previous.base;
   const head = req.head ?? previous.head;
   const paths = req.paths ?? previous.paths;
-  const capture = await captureDiff(repoRoot, base, head, paths);
+  const capture = await captureDiff(checkout, base, head, paths);
 
   const newRevision: StoredRevision = {
     number: previous.number + 1,
@@ -550,7 +569,7 @@ export async function submitRevision(repoRoot: string, req: SubmitRevisionReques
   }
 
   appendEvent(review, actor, "revision_submitted", { revision: newRevision.number });
-  await writeReview(repoRoot, review);
+  await writeReview(storeDir, review);
 
   return {
     revision: newRevision.number,
@@ -560,8 +579,8 @@ export async function submitRevision(repoRoot: string, req: SubmitRevisionReques
   };
 }
 
-export async function getFileContent(repoRoot: string, req: GetFileContentRequest): Promise<GetFileContentResponse> {
-  const review = await resolveAndReadReview(repoRoot, req.review);
+export async function getFileContent(storeDir: string, req: GetFileContentRequest): Promise<GetFileContentResponse> {
+  const review = await resolveAndReadReview(storeDir, req.review);
 
   const revision = review.revisions.find((r) => r.number === req.revision);
   if (!revision) {
@@ -591,9 +610,9 @@ export async function getFileContent(repoRoot: string, req: GetFileContentReques
 
 // UI-only signal (the "Done for now" button, §5) — no MCP tool exposes
 // this; Claude just observes the user_done event via wait_for_activity.
-export async function markUserDone(repoRoot: string, reviewIdOrTitle: string): Promise<{ review: string }> {
-  const review = await resolveAndReadReview(repoRoot, reviewIdOrTitle);
+export async function markUserDone(storeDir: string, reviewIdOrTitle: string): Promise<{ review: string }> {
+  const review = await resolveAndReadReview(storeDir, reviewIdOrTitle);
   appendEvent(review, "user", "user_done", {});
-  await writeReview(repoRoot, review);
+  await writeReview(storeDir, review);
   return { review: review.id };
 }

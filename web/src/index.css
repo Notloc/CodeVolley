@@ -137,6 +137,17 @@ h1 {
 .review-picker-title { flex: 1; font-weight: 500; }
 .review-picker-meta { font-size: 0.8rem; color: var(--text-muted); }
 
+/* Which checkout (main or worktree) a review was captured from */
+.checkout-label {
+  font-size: 0.75rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0.05rem 0.4rem;
+  white-space: nowrap;
+}
+
 /* Review-level actions */
 .review-actions {
   border: 1px solid var(--border);

@@ -132,6 +132,9 @@ export const ReviewSchema = z.object({
   status: ReviewStatusSchema,
   createdAt: z.string(),
   url: z.string(),
+  // Absolute path of the checkout (main or linked worktree) the review was
+  // captured from. Absent on reviews created before this was recorded.
+  checkout: z.string().optional(),
   revisions: z.array(RevisionSchema),
   threads: z.array(ThreadSchema),
   notes: z.array(NoteSchema),

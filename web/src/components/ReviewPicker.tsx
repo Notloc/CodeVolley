@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import * as api from "../api.js";
+import { checkoutName } from "../checkout.js";
 import type { ReviewSummary } from "../types.js";
 
 function timeAgo(iso: string): string {
@@ -36,7 +37,7 @@ export function ReviewPicker() {
   if (error) return <div className="error">Failed to load reviews: {error}</div>;
   if (!reviews) return <div className="loading">Loading reviews…</div>;
   if (reviews.length === 0) {
-    return <p className="empty">No reviews yet in this repo's .codevolley/ — Claude creates one with create_review.</p>;
+    return <p className="empty">No reviews yet for this repository — Claude creates one with create_review.</p>;
   }
 
   return (
@@ -46,6 +47,11 @@ export function ReviewPicker() {
           <a href={`/review/${encodeURIComponent(r.id)}`}>
             <span className={`status status-${r.status}`}>{r.status}</span>
             <span className="review-picker-title">{r.title}</span>
+            {r.checkout && (
+              <span className="checkout-label" title={r.checkout}>
+                {checkoutName(r.checkout)}
+              </span>
+            )}
             <span className="review-picker-meta">{timeAgo(r.createdAt)}</span>
           </a>
         </li>

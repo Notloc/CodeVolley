@@ -1,47 +1,29 @@
 import { randomBytes } from "node:crypto";
-import { mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rename, rm, rmdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { type WorkspaceConfig, WorkspaceConfigSchema } from "../shared/internal-api.js";
 import {
   type ReviewIndex,
+  type ReviewIndexEntry,
   ReviewIndexSchema,
   type StoredReview,
   StoredReviewSchema,
 } from "./storage-types.js";
 import { notifyReviewActivity } from "./waiters.js";
 
-function codevolleyDir(repoRoot: string): string {
-  return path.join(repoRoot, ".codevolley");
+// `storeDir` is the repository's store under ~/.codevolley — see
+// shared/workspace.ts for how it is derived. Everything here is keyed on it;
+// nothing in this module touches the checkout.
+
+function reviewsDir(storeDir: string): string {
+  return path.join(storeDir, "reviews");
 }
 
-// Optional per-workspace UI config. Missing file → empty config; a malformed
-// one is logged and treated as empty so it never breaks the UI.
-export async function readWorkspaceConfig(repoRoot: string): Promise<WorkspaceConfig> {
-  const file = path.join(codevolleyDir(repoRoot), "config.json");
-  let raw: string;
-  try {
-    raw = await readFile(file, "utf8");
-  } catch {
-    return { sections: [] };
-  }
-  try {
-    return WorkspaceConfigSchema.parse(JSON.parse(raw));
-  } catch (err) {
-    console.error(`codevolley: ignoring invalid .codevolley/config.json — ${(err as Error).message}`);
-    return { sections: [] };
-  }
+function reviewFilePath(storeDir: string, id: string): string {
+  return path.join(reviewsDir(storeDir), `${id}.json`);
 }
 
-function reviewsDir(repoRoot: string): string {
-  return path.join(codevolleyDir(repoRoot), "reviews");
-}
-
-function reviewFilePath(repoRoot: string, id: string): string {
-  return path.join(reviewsDir(repoRoot), `${id}.json`);
-}
-
-function indexFilePath(repoRoot: string): string {
-  return path.join(codevolleyDir(repoRoot), "index.json");
+function indexFilePath(storeDir: string): string {
+  return path.join(storeDir, "index.json");
 }
 
 // Write-to-temp-then-rename: `rename` is atomic on a POSIX filesystem
@@ -64,42 +46,46 @@ async function readJsonIfExists(filePath: string): Promise<unknown | null> {
   }
 }
 
-export async function readReview(repoRoot: string, id: string): Promise<StoredReview | null> {
-  const raw = await readJsonIfExists(reviewFilePath(repoRoot, id));
-  if (raw === null) return null;
-  return StoredReviewSchema.parse(raw);
-}
-
-export async function readIndex(repoRoot: string): Promise<ReviewIndex> {
-  const raw = await readJsonIfExists(indexFilePath(repoRoot));
-  if (raw === null) return [];
-  return ReviewIndexSchema.parse(raw);
-}
-
-async function writeIndex(repoRoot: string, index: ReviewIndex): Promise<void> {
-  await atomicWriteJson(indexFilePath(repoRoot), index);
-}
-
-// Persists the review and keeps its index entry (id/title/status/createdAt)
-// in sync in the same call — every write goes through here so the two never
-// drift apart.
-export async function writeReview(repoRoot: string, review: StoredReview): Promise<void> {
-  await atomicWriteJson(reviewFilePath(repoRoot, review.id), review);
-
-  const index = await readIndex(repoRoot);
-  const entry = {
+function indexEntryFor(review: StoredReview): ReviewIndexEntry {
+  return {
     id: review.id,
     title: review.title,
     status: review.status,
     createdAt: review.createdAt,
+    checkout: review.checkout,
   };
+}
+
+export async function readReview(storeDir: string, id: string): Promise<StoredReview | null> {
+  const raw = await readJsonIfExists(reviewFilePath(storeDir, id));
+  if (raw === null) return null;
+  return StoredReviewSchema.parse(raw);
+}
+
+export async function readIndex(storeDir: string): Promise<ReviewIndex> {
+  const raw = await readJsonIfExists(indexFilePath(storeDir));
+  if (raw === null) return [];
+  return ReviewIndexSchema.parse(raw);
+}
+
+async function writeIndex(storeDir: string, index: ReviewIndex): Promise<void> {
+  await atomicWriteJson(indexFilePath(storeDir), index);
+}
+
+// Persists the review and keeps its index entry in sync in the same call —
+// every write goes through here so the two never drift apart.
+export async function writeReview(storeDir: string, review: StoredReview): Promise<void> {
+  await atomicWriteJson(reviewFilePath(storeDir, review.id), review);
+
+  const index = await readIndex(storeDir);
+  const entry = indexEntryFor(review);
   const existingIdx = index.findIndex((e) => e.id === review.id);
   if (existingIdx === -1) {
     index.push(entry);
   } else {
     index[existingIdx] = entry;
   }
-  await writeIndex(repoRoot, index);
+  await writeIndex(storeDir, index);
 
   // Wakes any wait_for_activity long-polls on this review now that the new
   // state is durably on disk (not before — a waiter re-reads from disk).
@@ -110,8 +96,8 @@ export async function writeReview(repoRoot: string, review: StoredReview): Promi
 // to an exact, case-insensitive title match. Returns null if neither hits —
 // callers turn that into the structured "unknown review" error (§6), which
 // needs the full index to list valid ids/titles.
-export async function resolveReviewId(repoRoot: string, idOrTitle: string): Promise<string | null> {
-  const index = await readIndex(repoRoot);
+export async function resolveReviewId(storeDir: string, idOrTitle: string): Promise<string | null> {
+  const index = await readIndex(storeDir);
   const byId = index.find((e) => e.id === idOrTitle);
   if (byId) return byId.id;
   const byTitle = index.find((e) => e.title.toLowerCase() === idOrTitle.toLowerCase());
@@ -120,10 +106,10 @@ export async function resolveReviewId(repoRoot: string, idOrTitle: string): Prom
 
 // Recovers from a stale/corrupt index.json (e.g. hand-edited or interrupted
 // mid-write) by rebuilding it straight from the review files on disk.
-export async function rebuildIndex(repoRoot: string): Promise<ReviewIndex> {
+export async function rebuildIndex(storeDir: string): Promise<ReviewIndex> {
   let files: string[];
   try {
-    files = await readdir(reviewsDir(repoRoot));
+    files = await readdir(reviewsDir(storeDir));
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
     throw err;
@@ -133,11 +119,52 @@ export async function rebuildIndex(repoRoot: string): Promise<ReviewIndex> {
   for (const file of files) {
     if (!file.endsWith(".json") || file.includes(".tmp-")) continue;
     const id = file.slice(0, -".json".length);
-    const review = await readReview(repoRoot, id);
+    const review = await readReview(storeDir, id);
     if (review) {
-      index.push({ id: review.id, title: review.title, status: review.status, createdAt: review.createdAt });
+      index.push(indexEntryFor(review));
     }
   }
-  await writeIndex(repoRoot, index);
+  await writeIndex(storeDir, index);
   return index;
+}
+
+// Earlier versions stored reviews inside the checkout at
+// <checkout>/.codevolley/reviews. Moves them into the repository store,
+// stamping each with the checkout it came from, and removes the emptied
+// legacy directory. A review whose id already exists in the store is left in
+// place and reported, never overwritten. Returns how many were moved.
+export async function importLegacyStore(checkout: string, storeDir: string): Promise<number> {
+  const legacyDir = path.join(checkout, ".codevolley");
+  const legacyReviewsDir = path.join(legacyDir, "reviews");
+  let files: string[];
+  try {
+    files = await readdir(legacyReviewsDir);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return 0;
+    throw err;
+  }
+
+  let moved = 0;
+  for (const file of files) {
+    if (!file.endsWith(".json") || file.includes(".tmp-")) continue;
+    const legacyFile = path.join(legacyReviewsDir, file);
+    const raw = await readJsonIfExists(legacyFile);
+    if (raw === null) continue;
+    const review = StoredReviewSchema.parse(raw);
+    if (await readReview(storeDir, review.id)) {
+      console.error(`codevolley: not importing ${legacyFile} — review ${review.id} already exists in ${storeDir}`);
+      continue;
+    }
+    review.checkout ??= checkout;
+    await atomicWriteJson(reviewFilePath(storeDir, review.id), review);
+    await rm(legacyFile);
+    moved++;
+  }
+
+  await rm(path.join(legacyDir, "index.json"), { force: true });
+  await rmdir(legacyReviewsDir).catch(() => {
+    // still holds files we declined to move; leave it for the user to sort out
+  });
+  if (moved > 0) await rebuildIndex(storeDir);
+  return moved;
 }

@@ -1,3 +1,4 @@
+import { checkoutName } from "./checkout.js";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "./api.js";
 import { DiffFile } from "./components/DiffFile.js";
@@ -365,6 +366,11 @@ function ReviewView({ id }: { id: string }) {
       <header>
         <h1>{review.title}</h1>
         <span className={`status status-${review.status}`}>{review.status}</span>
+        {review.checkout && (
+          <span className="checkout-label" title={review.checkout}>
+            {checkoutName(review.checkout)}
+          </span>
+        )}
       </header>
       <p className="meta">
         Revision {revision.number} · {revision.base.slice(0, 7)} → {revision.head === "WORKTREE" ? "worktree" : revision.head.slice(0, 7)}

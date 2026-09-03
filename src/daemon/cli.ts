@@ -1,36 +1,62 @@
 #!/usr/bin/env node
 import { serve } from "@hono/node-server";
-import { getRepoRoot } from "./git.js";
+import { getMainRoot, getRepoRoot, listCheckouts, type PortSource, resolvePort, storeDirFor } from "../shared/workspace.js";
+import { importLegacyStore } from "./persistence.js";
 import { createApp } from "./server.js";
-
-// Design doc: fixed default port, deliberately off the beaten path
-// (3000/5173/8000/8080/5000/4200 are common local-dev squatters).
-const DEFAULT_PORT = 4877;
 
 function parseRepoFlag(argv: string[]): string | undefined {
   const idx = argv.indexOf("--repo");
   return idx !== -1 ? argv[idx + 1] : undefined;
 }
 
-async function main() {
-  const port = Number(process.env.CODEVOLLEY_PORT ?? DEFAULT_PORT);
-  const repoFlag = parseRepoFlag(process.argv.slice(2));
-  const repoRoot = await getRepoRoot(repoFlag ?? process.cwd()).catch((err) => {
-    console.error(`codevolley: not a git repository (${(err as Error).message})`);
-    process.exit(1);
-  });
+function describeSource(source: PortSource): string {
+  switch (source) {
+    case "env":
+      return "CODEVOLLEY_PORT";
+    case "config":
+      return ".codevolley/config.json";
+    case "default":
+      return "default";
+  }
+}
 
-  const app = createApp(repoRoot, port);
+function die(prefix: string): (err: unknown) => never {
+  return (err) => {
+    console.error(`codevolley: ${prefix}${(err as Error).message}`);
+    process.exit(1);
+  };
+}
+
+async function main() {
+  const repoFlag = parseRepoFlag(process.argv.slice(2));
+  const checkout = await getRepoRoot(repoFlag ?? process.cwd()).catch(die("not a git repository ("));
+  const mainRoot = await getMainRoot(checkout).catch(die("cannot resolve the repository's main checkout: "));
+  const storeDir = storeDirFor(mainRoot);
+  const { port, source } = await resolvePort(mainRoot).catch(die(""));
+
+  // Earlier versions kept reviews inside each checkout's .codevolley/. Pull
+  // those into the shared store the first time we run against the repository.
+  for (const co of await listCheckouts(mainRoot).catch(() => [checkout])) {
+    const moved = await importLegacyStore(co, storeDir).catch((err: Error) => {
+      console.error(`codevolley: could not import reviews from ${co}/.codevolley — ${err.message}`);
+      return 0;
+    });
+    if (moved > 0) console.log(`Imported ${moved} review(s) from ${co}/.codevolley into the store`);
+  }
+
+  const app = createApp({ mainRoot, checkout, storeDir, port });
 
   const server = serve({ fetch: app.fetch, port }, (info) => {
-    console.log(`CodeVolley daemon listening on http://localhost:${info.port}`);
-    console.log(`Repo: ${repoRoot}`);
+    console.log(`CodeVolley daemon listening on http://localhost:${info.port} (port from ${describeSource(source)})`);
+    console.log(`Repository: ${mainRoot}`);
+    if (checkout !== mainRoot) console.log(`Launched in worktree: ${checkout}`);
+    console.log(`Store: ${storeDir}`);
   });
 
   server.on("error", (err: NodeJS.ErrnoException) => {
     if (err.code === "EADDRINUSE") {
       console.error(
-        `codevolley: port ${port} is already in use. If another CodeVolley daemon is already running for this repo, you're done — nothing more to start. Otherwise set CODEVOLLEY_PORT to pick a different port.`,
+        `codevolley: port ${port} is already in use. If a CodeVolley daemon is already running for this repository, you're done — one daemon serves every worktree. Otherwise pin a different port with "port" in .codevolley/config.json, or set CODEVOLLEY_PORT for this launch.`,
       );
     } else {
       console.error(`codevolley: failed to start — ${err.message}`);

@@ -40,16 +40,38 @@ import {
   type WaitForActivityResponse,
   WaitForActivityResponseSchema,
 } from "../shared/internal-api.js";
+import { getMainRoot, getRepoRoot, resolvePort } from "../shared/workspace.js";
 
-const DAEMON_URL = `http://localhost:${process.env.CODEVOLLEY_PORT ?? 4877}`;
+// Claude Code launches the adapter with the session's working directory, so
+// the checkout under review is the one containing our cwd. The daemon for the
+// same repository resolves its port by the same rules (shared/workspace.ts),
+// which is how the two find each other without any registration step.
+// Resolved once and memoised — the adapter lives exactly as long as one
+// session in one checkout.
+interface Location {
+  // undefined when the adapter was launched outside any git checkout
+  checkout: string | undefined;
+  daemonUrl: string;
+}
+let locationPromise: Promise<Location> | undefined;
+function location(): Promise<Location> {
+  locationPromise ??= (async () => {
+    const checkout = await getRepoRoot(process.cwd()).catch(() => undefined);
+    const mainRoot = checkout === undefined ? undefined : await getMainRoot(checkout).catch(() => undefined);
+    const { port } = await resolvePort(mainRoot);
+    return { checkout, daemonUrl: `http://localhost:${port}` };
+  })();
+  return locationPromise;
+}
+const daemonUrl = async () => (await location()).daemonUrl;
 
 // The adapter never spawns the daemon (design doc: "Two processes, not
 // one") — this is the error every proxied tool call surfaces when it can't
 // reach it, per §6.
 export class DaemonUnreachableError extends Error {
-  constructor() {
+  constructor(url: string) {
     super(
-      "CodeVolley's UI daemon isn't running for this repo. Start it with `codevolley serve` from the repo root, then retry this call.",
+      `CodeVolley's UI daemon isn't running for this checkout (tried ${url}). Start it with \`codevolley serve\` from the checkout root, then retry this call.`,
     );
   }
 }
@@ -57,11 +79,12 @@ export class DaemonUnreachableError extends Error {
 export class DaemonApiError extends Error {}
 
 async function callDaemon(path: string, init?: RequestInit): Promise<unknown> {
+  const url = await daemonUrl();
   let res: Response;
   try {
-    res = await fetch(`${DAEMON_URL}${path}`, init);
+    res = await fetch(`${url}${path}`, init);
   } catch {
-    throw new DaemonUnreachableError();
+    throw new DaemonUnreachableError(url);
   }
   const body: unknown = await res.json();
   if (!res.ok) {
@@ -75,17 +98,20 @@ async function callDaemon(path: string, init?: RequestInit): Promise<unknown> {
 // connected. Swallows errors — the daemon may simply not be running.
 export async function heartbeat(): Promise<void> {
   try {
-    await fetch(`${DAEMON_URL}/internal/heartbeat`, { method: "POST" });
+    await fetch(`${await daemonUrl()}/internal/heartbeat`, { method: "POST" });
   } catch {
     // daemon unreachable; nothing to do
   }
 }
 
 export async function createReview(req: CreateReviewRequest): Promise<CreateReviewResponse> {
+  // Capture from the checkout this session runs in, so a worktree session
+  // reviews the worktree even though the daemon serves the whole repository.
+  const checkout = req.checkout ?? (await location()).checkout;
   const body = await callDaemon("/internal/reviews", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(req),
+    body: JSON.stringify({ ...req, checkout }),
   });
   return CreateReviewResponseSchema.parse(body);
 }

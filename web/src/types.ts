@@ -73,6 +73,7 @@ export interface Review {
   status: ReviewStatus;
   createdAt: string;
   url: string;
+  checkout?: string;
   revisions: Revision[];
   threads: Thread[];
   notes: Note[];
@@ -105,6 +106,7 @@ export interface ReviewSummary {
   title: string;
   status: ReviewStatus;
   createdAt: string;
+  checkout?: string;
 }
 
 export interface FileContent {

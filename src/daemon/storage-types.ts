@@ -67,6 +67,7 @@ export const ReviewIndexEntrySchema = z.object({
   title: z.string(),
   status: ReviewSchema.shape.status,
   createdAt: z.string(),
+  checkout: z.string().optional(),
 });
 export type ReviewIndexEntry = z.infer<typeof ReviewIndexEntrySchema>;
 
