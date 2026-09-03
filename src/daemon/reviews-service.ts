@@ -545,15 +545,21 @@ export async function submitRevision(
   const reanchored: { thread: string; line: number }[] = [];
   const outdated: string[] = [];
 
+  // Every thread is retried against the new revision, including ones already outdated: their
+  // currentAnchor still names the last revision where the content was found, and that blob is kept,
+  // so a later revision that restores the content re-anchors them. The `outdated` result lists only
+  // threads that became outdated on this submission, since that list is the caller's work queue.
   for (const thread of review.threads) {
-    if (thread.anchorState === "outdated") continue; // design doc §3: already-outdated threads aren't reprocessed
+    const wasOutdated = thread.anchorState === "outdated";
 
     const sourceRevision = review.revisions.find((r) => r.number === thread.currentAnchor.revision);
     const newLine = sourceRevision ? findAnchorLine(sourceRevision, newRevision, thread.currentAnchor, review.blobs) : null;
 
     if (newLine === null) {
-      thread.anchorState = "outdated";
-      outdated.push(thread.id);
+      if (!wasOutdated) {
+        thread.anchorState = "outdated";
+        outdated.push(thread.id);
+      }
       continue;
     }
 
@@ -565,6 +571,7 @@ export async function submitRevision(
       line: newLine,
       endLine: span !== null ? newLine + span : null,
     };
+    thread.anchorState = "current";
     reanchored.push({ thread: thread.id, line: newLine });
   }
 
