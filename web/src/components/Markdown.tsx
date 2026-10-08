@@ -3,45 +3,48 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkBreaks from "remark-breaks";
 
-// Thread references: agents naturally mention threads by id ("t-3") in
-// comments and notes. Rather than banning that, bare ids become links that
-// take the reader to the thread — the review view supplies the navigation
-// via this context (a stable value, so it doesn't defeat render isolation).
-export interface ThreadRefHandler {
-  open: (threadId: string) => void;
-  titleFor: (threadId: string) => string | undefined;
+// Issue references: agents naturally mention issues by id ("t-3", the
+// stored form) or number ("#3", the displayed form) in details, comments and
+// notes. Both become "#3" links that take the reader to the issue — the
+// review view supplies the navigation via this context (a stable value, so it
+// doesn't defeat render isolation).
+export interface IssueRefHandler {
+  open: (issueId: string) => void;
+  summaryFor: (issueId: string) => string | undefined;
 }
-export const ThreadRefContext = createContext<ThreadRefHandler | null>(null);
+export const IssueRefContext = createContext<IssueRefHandler | null>(null);
 
-const THREAD_ID_SPLIT = /(\bt-\d+\b)/;
-const THREAD_ID_EXACT = /^t-\d+$/;
+const ISSUE_REF_SPLIT = /(\bt-\d+\b|(?<![\w#&])#\d+\b)/;
+const ISSUE_REF_EXACT = /^(t-|#)\d+$/;
+const toIssueId = (ref: string) => (ref.startsWith("#") ? `t-${ref.slice(1)}` : ref);
 
-function ThreadRefLink({ id }: { id: string }) {
-  const refs = useContext(ThreadRefContext);
-  const title = refs?.titleFor(id);
-  if (!refs || !title) return <>{id}</>; // unknown id (or no review context): leave as text
+function IssueRefLink({ refText }: { refText: string }) {
+  const refs = useContext(IssueRefContext);
+  const id = toIssueId(refText);
+  const summary = refs?.summaryFor(id);
+  if (!refs || !summary) return <>{refText}</>; // unknown issue (or no review context): leave as text
   return (
     <a
       href={`#${id}`}
-      className="thread-ref"
-      title={title}
+      className="issue-ref"
+      title={summary}
       onClick={(e) => {
         e.preventDefault();
         refs.open(id);
       }}
     >
-      {id}
+      #{id.slice(2)}
     </a>
   );
 }
 
-// Linkifies bare thread ids in a plain string — for non-Markdown spots like
+// Linkifies issue references in a plain string — for non-Markdown spots like
 // the progress ticker.
-export function ThreadRefText({ children }: { children: string }) {
+export function IssueRefText({ children }: { children: string }) {
   return (
     <>
-      {children.split(THREAD_ID_SPLIT).map((part, i) =>
-        THREAD_ID_EXACT.test(part) ? <ThreadRefLink key={i} id={part} /> : <span key={i}>{part}</span>,
+      {children.split(ISSUE_REF_SPLIT).map((part, i) =>
+        ISSUE_REF_EXACT.test(part) ? <IssueRefLink key={i} refText={part} /> : <span key={i}>{part}</span>,
       )}
     </>
   );
@@ -54,11 +57,11 @@ interface MdastNode {
   children?: MdastNode[];
 }
 
-// remark plugin: split text nodes on thread ids and emit link nodes with a
-// "#thread:" pseudo-href, resolved by the `a` component override below.
+// remark plugin: split text nodes on issue references and emit link nodes
+// with an "#issue:" pseudo-href, resolved by the `a` component override below.
 // Text inside code/inlineCode lives on `value` of childless nodes, so code
 // stays literal; text already inside a link is left alone.
-function remarkThreadRefs() {
+function remarkIssueRefs() {
   return (tree: MdastNode) => {
     visit(tree);
   };
@@ -69,13 +72,13 @@ function visit(node: MdastNode) {
   if (node.type === "link" || node.type === "linkReference") return;
   for (let i = 0; i < node.children.length; i++) {
     const child = node.children[i];
-    if (child.type === "text" && child.value && THREAD_ID_SPLIT.test(child.value)) {
+    if (child.type === "text" && child.value && ISSUE_REF_SPLIT.test(child.value)) {
       const parts: MdastNode[] = child.value
-        .split(THREAD_ID_SPLIT)
+        .split(ISSUE_REF_SPLIT)
         .filter((s) => s.length > 0)
         .map((s) =>
-          THREAD_ID_EXACT.test(s)
-            ? { type: "link", url: `#thread:${s}`, children: [{ type: "text", value: s }] }
+          ISSUE_REF_EXACT.test(s)
+            ? { type: "link", url: `#issue:${s}`, children: [{ type: "text", value: s }] }
             : { type: "text", value: s },
         );
       node.children.splice(i, 1, ...parts);
@@ -86,7 +89,7 @@ function visit(node: MdastNode) {
   }
 }
 
-// Renders comment text as Markdown. react-markdown produces React elements
+// Renders issue text (details, comments, resolutions, notes) as Markdown. react-markdown produces React elements
 // (no dangerouslySetInnerHTML) and ignores raw HTML by default, so untrusted
 // comment bodies can't inject markup; remark-gfm adds tables/strikethrough/
 // task-lists/autolinks, remark-breaks keeps single newlines as line breaks.
@@ -94,11 +97,11 @@ export function Markdown({ children }: { children: string }) {
   return (
     <div className="markdown">
       <ReactMarkdown
-        remarkPlugins={[remarkGfm, remarkBreaks, remarkThreadRefs]}
+        remarkPlugins={[remarkGfm, remarkBreaks, remarkIssueRefs]}
         components={{
           a: ({ href, children: kids, ...rest }) => {
-            if (href?.startsWith("#thread:")) {
-              return <ThreadRefLink id={href.slice("#thread:".length)} />;
+            if (href?.startsWith("#issue:")) {
+              return <IssueRefLink refText={href.slice("#issue:".length)} />;
             }
             return (
               <a href={href} {...rest}>

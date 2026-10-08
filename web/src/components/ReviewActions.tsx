@@ -1,6 +1,6 @@
 import { useState } from "react";
 import * as api from "../api.js";
-import { ThreadRefText } from "./Markdown.js";
+import { IssueRefText } from "./Markdown.js";
 import type { Note, ReviewStatus } from "../types.js";
 
 export function ReviewActions({
@@ -28,7 +28,7 @@ export function ReviewActions({
       <div className="presence-line">
         {latestProgress && (
           <span className="progress-text">
-            <ThreadRefText>{latestProgress.body}</ThreadRefText>
+            <IssueRefText>{latestProgress.body}</IssueRefText>
           </span>
         )}
         {status === "open" && listening !== null && (

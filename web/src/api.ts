@@ -1,5 +1,5 @@
 import type { Section } from "./sections.js";
-import type { FileContent, Review, ReviewEvent, ReviewSummary, Severity, Side, ThreadStatus } from "./types.js";
+import type { Comment, FileContent, Resolution, ResolutionStatus, Review, ReviewEvent, ReviewSummary, Severity, Side } from "./types.js";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, init);
@@ -18,7 +18,7 @@ export function listReviews(): Promise<ReviewSummary[]> {
   return request(`/internal/reviews`);
 }
 
-export function getConfig(): Promise<{ sections: Section[] }> {
+export function getConfig(): Promise<{ sections: Section[]; repoRoot: string }> {
   return request(`/api/config`);
 }
 
@@ -32,49 +32,61 @@ export function getFileContent(reviewId: string, revision: number, path: string)
   );
 }
 
-export function createThread(
-  reviewId: string,
-  input: {
-    path: string;
-    line: number;
-    end_line?: number | null;
-    side?: Side;
-    severity: Severity;
-    title: string;
-    body: string;
-    suggestion?: string | null;
-  },
-): Promise<{ thread: string }> {
-  return request(`/api/reviews/${encodeURIComponent(reviewId)}/threads`, jsonPost(input));
+export interface LocationInput {
+  path: string;
+  line: number;
+  end_line?: number | null;
+  side?: Side;
 }
 
-export function reply(
+const issuePath = (reviewId: string, issueId: string) =>
+  `/api/reviews/${encodeURIComponent(reviewId)}/issues/${encodeURIComponent(issueId)}`;
+
+const jsonPut = (body: unknown): RequestInit => ({
+  method: "PUT",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+export function createIssue(
   reviewId: string,
-  threadId: string,
-  body: string,
-  status?: ThreadStatus,
-): Promise<{ thread: string; status: ThreadStatus }> {
-  return request(`/api/reviews/${encodeURIComponent(reviewId)}/threads/${encodeURIComponent(threadId)}/replies`, jsonPost({ body, status }));
+  input: { severity: Severity; summary: string; detail: string; locations: LocationInput[] },
+): Promise<{ issue: string }> {
+  return request(`/api/reviews/${encodeURIComponent(reviewId)}/issues`, jsonPost(input));
+}
+
+export function addComment(reviewId: string, issueId: string, body: string): Promise<{ issue: string; comment: string }> {
+  return request(`${issuePath(reviewId, issueId)}/comments`, jsonPost({ body }));
 }
 
 export function editComment(
   reviewId: string,
-  threadId: string,
+  issueId: string,
   commentId: string,
   body: string,
-): Promise<{ thread: string; comments: unknown[] }> {
-  return request(
-    `/api/reviews/${encodeURIComponent(reviewId)}/threads/${encodeURIComponent(threadId)}/comments/${encodeURIComponent(commentId)}`,
-    { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ body }) },
-  );
+): Promise<{ issue: string; comments: Comment[] }> {
+  return request(`${issuePath(reviewId, issueId)}/comments/${encodeURIComponent(commentId)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ body }),
+  });
 }
 
-export function setStatus(reviewId: string, threadId: string, status: ThreadStatus): Promise<{ thread: string; status: ThreadStatus }> {
-  return request(`/api/reviews/${encodeURIComponent(reviewId)}/threads/${encodeURIComponent(threadId)}/status`, {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ status }),
-  });
+export function resolveIssue(
+  reviewId: string,
+  issueId: string,
+  status: ResolutionStatus,
+  resolution: string,
+): Promise<{ issue: string; resolution: Resolution }> {
+  return request(`${issuePath(reviewId, issueId)}/resolve`, jsonPost({ status, resolution }));
+}
+
+export function reopenIssue(reviewId: string, issueId: string): Promise<{ issue: string; status: "open" }> {
+  return request(`${issuePath(reviewId, issueId)}/reopen`, jsonPost({}));
+}
+
+export function editResolution(reviewId: string, issueId: string, body: string): Promise<{ issue: string; resolution: Resolution }> {
+  return request(`${issuePath(reviewId, issueId)}/resolution`, jsonPut({ body }));
 }
 
 export function postNote(reviewId: string, kind: "note", body: string): Promise<{ note: string }> {
@@ -101,12 +113,15 @@ export function subscribeToReviewStream(reviewId: string, after: number, onEvent
   const source = new EventSource(`/api/reviews/${encodeURIComponent(reviewId)}/stream?after=${after}`);
   const handler = (e: MessageEvent) => onEvent(JSON.parse(e.data));
   const types: ReviewEvent["type"][] = [
-    "thread_created",
+    "issue_created",
     "comment_added",
     "comment_edited",
-    "thread_status_changed",
-    "thread_attention_cleared",
-    "thread_focused",
+    "issue_resolved",
+    "issue_reopened",
+    "resolution_edited",
+    "issues_ordered",
+    "issue_attention_cleared",
+    "issue_focused",
     "note_added",
     "revision_submitted",
     "user_done",

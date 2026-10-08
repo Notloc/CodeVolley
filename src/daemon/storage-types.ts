@@ -3,8 +3,8 @@ import {
   EventSchema,
   RevisionFileSchema,
   RevisionSchema,
+  IssueSchema,
   ReviewSchema,
-  ThreadSchema,
 } from "../shared/types.js";
 
 // Daemon-only on-disk shapes. Supersets of the tool-facing types in
@@ -22,7 +22,7 @@ export const StoredRevisionFileSchema = RevisionFileSchema.extend({
   oldRef: z.string().nullable(),
   newRef: z.string().nullable(),
   // Set only for hunked files: a ref to the stored unified diff, plus the real
-  // line counts (the patch shows only slivers) for thread range-checking.
+  // line counts (the patch shows only slivers) for location range-checking.
   // Defaulted so files captured before hunking existed still parse.
   patchRef: z.string().nullable().default(null),
   oldLines: z.number().int().nonnegative().nullable().default(null),
@@ -35,23 +35,29 @@ export const StoredRevisionSchema = RevisionSchema.extend({
 });
 export type StoredRevision = z.infer<typeof StoredRevisionSchema>;
 
-export const StoredThreadSchema = ThreadSchema.extend({
+export const StoredIssueSchema = IssueSchema.extend({
   // Comment ids are "c-<n>" scoped to this counter, not comments.length —
   // edit_comment truncates the comments array, and reusing length would
   // let a truncated-away id get handed out again.
   _commentSeq: z.number().int().nonnegative(),
 });
-export type StoredThread = z.infer<typeof StoredThreadSchema>;
+export type StoredIssue = z.infer<typeof StoredIssueSchema>;
+
+// Bumped whenever the stored shape changes in a way zod defaults can't
+// absorb (renames, restructuring). readReview runs migrate.ts first, so
+// everything past it only ever sees this version.
+export const CURRENT_SCHEMA_VERSION = 2;
 
 export const StoredReviewSchema = ReviewSchema.extend({
+  schemaVersion: z.literal(CURRENT_SCHEMA_VERSION),
   revisions: z.array(StoredRevisionSchema),
-  threads: z.array(StoredThreadSchema),
+  issues: z.array(StoredIssueSchema),
   events: z.array(EventSchema),
   // Content-addressed pool shared by every revision's files — see
   // content-store.ts. Defaulted so a review persisted before this field
   // existed still parses (with no blobs, its files just resolve to null).
   blobs: z.record(z.string(), z.string()).default({}),
-  _threadSeq: z.number().int().nonnegative(),
+  _issueSeq: z.number().int().nonnegative(),
   _noteSeq: z.number().int().nonnegative(),
 });
 export type StoredReview = z.infer<typeof StoredReviewSchema>;

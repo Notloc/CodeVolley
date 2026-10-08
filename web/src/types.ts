@@ -4,7 +4,8 @@
 
 export type Actor = "claude" | "user";
 export type Severity = "issue" | "suggestion" | "question" | "nit" | "praise";
-export type ThreadStatus = "open" | "resolved" | "wontfix";
+export type IssueStatus = "open" | "resolved" | "wontfix";
+export type ResolutionStatus = "resolved" | "wontfix";
 export type ReviewStatus = "open" | "closed";
 export type Side = "NEW" | "OLD";
 export type FileStatus = "added" | "modified" | "deleted" | "renamed" | "binary";
@@ -26,15 +27,32 @@ export interface Anchor {
   endLine: number | null;
 }
 
-export interface Thread {
-  id: string;
-  severity: Severity;
-  status: ThreadStatus;
-  title: string;
+export interface Location {
   anchor: Anchor;
   currentAnchor: Anchor;
   anchorState: AnchorState;
+}
+
+export interface Resolution {
+  status: ResolutionStatus;
+  body: string;
+  author: Actor;
+  revision: number;
+  at: string;
+}
+
+export interface Issue {
+  id: string;
+  severity: Severity;
+  status: IssueStatus;
+  summary: string;
+  detail: string;
+  author: Actor;
+  createdAt: string;
+  priority: number | null;
+  locations: Location[];
   suggestion: string | null;
+  resolution: Resolution | null;
   comments: Comment[];
   awaitingClaude: boolean;
   claudeThinking: boolean;
@@ -75,18 +93,21 @@ export interface Review {
   url: string;
   checkout?: string;
   revisions: Revision[];
-  threads: Thread[];
+  issues: Issue[];
   notes: Note[];
   lastSeq: number;
 }
 
 export type EventType =
-  | "thread_created"
+  | "issue_created"
   | "comment_added"
   | "comment_edited"
-  | "thread_status_changed"
-  | "thread_attention_cleared"
-  | "thread_focused"
+  | "issue_resolved"
+  | "issue_reopened"
+  | "resolution_edited"
+  | "issues_ordered"
+  | "issue_attention_cleared"
+  | "issue_focused"
   | "note_added"
   | "revision_submitted"
   | "user_done"

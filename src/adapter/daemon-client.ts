@@ -1,38 +1,44 @@
 import {
+  type AcknowledgeIssueRequest,
+  type AcknowledgeIssueResponse,
+  AcknowledgeIssueResponseSchema,
+  type AddCommentRequest,
+  type AddCommentResponse,
+  AddCommentResponseSchema,
   ApiErrorSchema,
   type CloseReviewRequest,
   type CloseReviewResponse,
   CloseReviewResponseSchema,
+  type CreateIssueRequest,
+  type CreateIssueResponse,
+  CreateIssueResponseSchema,
   type CreateReviewRequest,
   type CreateReviewResponse,
   CreateReviewResponseSchema,
-  type CreateThreadRequest,
-  type CreateThreadResponse,
-  CreateThreadResponseSchema,
   type EditCommentRequest,
   type EditCommentResponse,
   EditCommentResponseSchema,
+  type FocusIssueRequest,
+  type FocusIssueResponse,
+  FocusIssueResponseSchema,
   type GetReviewRequest,
   type GetReviewResponse,
   GetReviewResponseSchema,
+  type OrderIssuesRequest,
+  type OrderIssuesResponse,
+  OrderIssuesResponseSchema,
   type PostNoteRequest,
   type PostNoteResponse,
   PostNoteResponseSchema,
+  type ReopenIssueRequest,
+  type ReopenIssueResponse,
+  ReopenIssueResponseSchema,
   type ReopenReviewRequest,
   type ReopenReviewResponse,
   ReopenReviewResponseSchema,
-  type ReplyRequest,
-  type ReplyResponse,
-  ReplyResponseSchema,
-  type AcknowledgeThreadRequest,
-  type AcknowledgeThreadResponse,
-  AcknowledgeThreadResponseSchema,
-  type FocusThreadRequest,
-  type FocusThreadResponse,
-  FocusThreadResponseSchema,
-  type SetStatusRequest,
-  type SetStatusResponse,
-  SetStatusResponseSchema,
+  type ResolveIssueRequest,
+  type ResolveIssueResponse,
+  ResolveIssueResponseSchema,
   type SubmitRevisionRequest,
   type SubmitRevisionResponse,
   SubmitRevisionResponseSchema,
@@ -131,49 +137,55 @@ const jsonPost = (body: unknown): RequestInit => ({
   body: JSON.stringify(body),
 });
 
-export async function createThread(req: CreateThreadRequest): Promise<CreateThreadResponse> {
-  const body = await callDaemon(`/internal/reviews/${encodeURIComponent(req.review)}/threads`, jsonPost(req));
-  return CreateThreadResponseSchema.parse(body);
+const issuePath = (review: string, issue: string) =>
+  `/internal/reviews/${encodeURIComponent(review)}/issues/${encodeURIComponent(issue)}`;
+
+export async function createIssue(req: CreateIssueRequest): Promise<CreateIssueResponse> {
+  const body = await callDaemon(`/internal/reviews/${encodeURIComponent(req.review)}/issues`, jsonPost(req));
+  return CreateIssueResponseSchema.parse(body);
 }
 
-export async function reply(req: ReplyRequest): Promise<ReplyResponse> {
-  const body = await callDaemon(
-    `/internal/reviews/${encodeURIComponent(req.review)}/threads/${encodeURIComponent(req.thread)}/replies`,
-    jsonPost(req),
-  );
-  return ReplyResponseSchema.parse(body);
+export async function addComment(req: AddCommentRequest): Promise<AddCommentResponse> {
+  const body = await callDaemon(`${issuePath(req.review, req.issue)}/comments`, jsonPost(req));
+  return AddCommentResponseSchema.parse(body);
 }
 
 export async function editComment(req: EditCommentRequest): Promise<EditCommentResponse> {
-  const body = await callDaemon(
-    `/internal/reviews/${encodeURIComponent(req.review)}/threads/${encodeURIComponent(req.thread)}/comments/${encodeURIComponent(req.comment)}`,
-    { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(req) },
-  );
+  const body = await callDaemon(`${issuePath(req.review, req.issue)}/comments/${encodeURIComponent(req.comment)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(req),
+  });
   return EditCommentResponseSchema.parse(body);
 }
 
-export async function setStatus(req: SetStatusRequest): Promise<SetStatusResponse> {
-  const body = await callDaemon(
-    `/internal/reviews/${encodeURIComponent(req.review)}/threads/${encodeURIComponent(req.thread)}/status`,
-    { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(req) },
-  );
-  return SetStatusResponseSchema.parse(body);
+export async function resolveIssue(req: ResolveIssueRequest): Promise<ResolveIssueResponse> {
+  const body = await callDaemon(`${issuePath(req.review, req.issue)}/resolve`, jsonPost(req));
+  return ResolveIssueResponseSchema.parse(body);
 }
 
-export async function acknowledgeThread(req: AcknowledgeThreadRequest): Promise<AcknowledgeThreadResponse> {
-  const body = await callDaemon(
-    `/internal/reviews/${encodeURIComponent(req.review)}/threads/${encodeURIComponent(req.thread)}/acknowledge`,
-    jsonPost(req),
-  );
-  return AcknowledgeThreadResponseSchema.parse(body);
+export async function reopenIssue(req: ReopenIssueRequest): Promise<ReopenIssueResponse> {
+  const body = await callDaemon(`${issuePath(req.review, req.issue)}/reopen`, jsonPost(req));
+  return ReopenIssueResponseSchema.parse(body);
 }
 
-export async function focusThread(req: FocusThreadRequest): Promise<FocusThreadResponse> {
-  const body = await callDaemon(
-    `/internal/reviews/${encodeURIComponent(req.review)}/threads/${encodeURIComponent(req.thread)}/focus`,
-    jsonPost(req),
-  );
-  return FocusThreadResponseSchema.parse(body);
+export async function orderIssues(req: OrderIssuesRequest): Promise<OrderIssuesResponse> {
+  const body = await callDaemon(`/internal/reviews/${encodeURIComponent(req.review)}/issues/order`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(req),
+  });
+  return OrderIssuesResponseSchema.parse(body);
+}
+
+export async function acknowledgeIssue(req: AcknowledgeIssueRequest): Promise<AcknowledgeIssueResponse> {
+  const body = await callDaemon(`${issuePath(req.review, req.issue)}/acknowledge`, jsonPost(req));
+  return AcknowledgeIssueResponseSchema.parse(body);
+}
+
+export async function focusIssue(req: FocusIssueRequest): Promise<FocusIssueResponse> {
+  const body = await callDaemon(`${issuePath(req.review, req.issue)}/focus`, jsonPost(req));
+  return FocusIssueResponseSchema.parse(body);
 }
 
 export async function postNote(req: PostNoteRequest): Promise<PostNoteResponse> {

@@ -1,0 +1,607 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CodeVolley Issues Mockup</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,600;12..96,700&family=Fredoka:wght@600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root {
+  --paper: #eef0f4;      /* page: cool, not cream */
+  --sheet: #ffffff;      /* raised surfaces */
+  --ink: #1b1e2e;        /* indigo ink */
+  --muted: #646b80;
+  --faint: #9aa0b2;
+  --line: #dcdfe7;
+  --well: #f5f6f9;       /* inset fills, code */
+  --brand: #e2306f;      /* CodeVolley pink, deepened for contrast on white */
+  --brand-soft: #fde7ef;
+  --you: #2563c9;        /* "your move" */
+  --you-soft: #e5edfb;
+  --issue: #d4433b; --suggestion: #2f74e0; --question: #8a5cf0; --nit: #8b92a5; --praise: #2f9e4f;
+  --settled: #2f9e4f; --wontfix: #8b92a5;
+  --add: #e3f5e8; --del: #fbe6e5; --add-ink: #1f7a3a; --del-ink: #b03a33;
+  --shadow: 0 1px 2px rgba(27,30,46,.06), 0 8px 24px rgba(27,30,46,.07);
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #1a1c25; --sheet: #22252f; --ink: #e9ebf2; --muted: #a2a8ba; --faint: #6d7386;
+    --line: #333744; --well: #1e2029; --brand: #ff5d9e; --brand-soft: #3a2230;
+    --you: #7fa8ff; --you-soft: #1f2b45;
+    --issue: #ef6b62; --suggestion: #6a9cff; --question: #b18cff; --nit: #8e95a8; --praise: #4cc471;
+    --settled: #4cc471; --wontfix: #7c8296;
+    --add: #1d3326; --del: #3a2224; --add-ink: #79d896; --del-ink: #f3958e;
+    --shadow: 0 1px 2px rgba(0,0,0,.3), 0 10px 30px rgba(0,0,0,.3);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #1a1c25; --sheet: #22252f; --ink: #e9ebf2; --muted: #a2a8ba; --faint: #6d7386;
+  --line: #333744; --well: #1e2029; --brand: #ff5d9e; --brand-soft: #3a2230;
+  --you: #7fa8ff; --you-soft: #1f2b45;
+  --issue: #ef6b62; --suggestion: #6a9cff; --question: #b18cff; --nit: #8e95a8; --praise: #4cc471;
+  --settled: #4cc471; --wontfix: #7c8296;
+  --add: #1d3326; --del: #3a2224; --add-ink: #79d896; --del-ink: #f3958e;
+  --shadow: 0 1px 2px rgba(0,0,0,.3), 0 10px 30px rgba(0,0,0,.3);
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: "Bricolage Grotesque", system-ui, sans-serif; font-optical-sizing: auto;
+  font-size: 15px; line-height: 1.5;
+}
+code, pre, .mono { font-family: "JetBrains Mono", ui-monospace, monospace; }
+code { font-size: .84em; background: var(--well); border: 1px solid var(--line); padding: 0 .3em; border-radius: 4px; }
+button, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+
+/* ---------- Top bar ---------- */
+.top { display: flex; align-items: center; gap: 1rem; padding: .9rem clamp(16px, 4vw, 3rem); }
+.brand { font-family: "Fredoka", sans-serif; font-weight: 600; font-size: 1.45rem; letter-spacing: .01em; line-height: 1; }
+.brand .c { color: var(--brand); }
+.crumb { color: var(--muted); font-size: .9rem; }
+.crumb::before { content: "/"; margin-right: .9rem; color: var(--faint); }
+.top-right { margin-left: auto; display: flex; gap: .5rem; align-items: center; }
+.ghost { background: transparent; border: 1px solid var(--line); border-radius: 8px; padding: .3rem .65rem; color: var(--muted); font-size: .85rem; }
+.ghost:hover { color: var(--ink); border-color: var(--faint); }
+select.ghost { padding-right: 1.6rem; }
+.mock { font-size: .78rem; color: var(--brand); background: var(--brand-soft); border-radius: 999px; padding: .15rem .6rem; }
+
+/* ---------- Page ---------- */
+.page { max-width: 920px; margin: 0 auto; padding: 1.5rem clamp(16px, 4vw, 2rem) 5rem; transition: margin .28s ease, max-width .28s ease; }
+h1 { font-size: clamp(1.6rem, 3.2vw, 2.15rem); line-height: 1.12; font-weight: 650; letter-spacing: -.02em; margin: 0; max-width: 24ch; }
+.sub-meta { color: var(--muted); margin: .55rem 0 0; font-size: .92rem; }
+.sub-meta .mono { font-size: .82rem; color: var(--ink); }
+
+/* The rally: one ball per issue, in list order. The page's single bold device. */
+.rally { margin: 2rem 0 1.6rem; display: flex; align-items: center; gap: 1.1rem; flex-wrap: wrap; }
+.court { position: relative; display: flex; gap: .5rem; align-items: center; padding: .35rem 0; }
+.court::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 2px; background: var(--line); border-radius: 2px; }
+.pip { position: relative; width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--sev); background: var(--sheet);
+  padding: 0; display: grid; place-items: center; font-size: .66rem; font-weight: 700; color: var(--sev); }
+.pip.settled { background: var(--sev); color: var(--sheet); }
+.pip.wontfix { border-style: dashed; color: var(--faint); border-color: var(--faint); }
+.pip:hover { transform: translateY(-2px); }
+.rally-text { color: var(--muted); font-size: .92rem; }
+.rally-text b { color: var(--ink); font-weight: 600; }
+
+/* ---------- Filters ---------- */
+.filters { display: flex; gap: .75rem 1.25rem; flex-wrap: wrap; align-items: center; padding-bottom: 1rem; border-bottom: 1px solid var(--line); margin-bottom: 1rem; }
+.seg { display: inline-flex; background: var(--well); border: 1px solid var(--line); border-radius: 10px; padding: 3px; }
+.seg button { border: 0; background: transparent; border-radius: 7px; padding: .3rem .75rem; color: var(--muted); font-size: .88rem; display: inline-flex; gap: .4rem; align-items: center; }
+.seg button.on { background: var(--sheet); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+.seg .n { font-size: .78rem; color: var(--faint); font-variant-numeric: tabular-nums; }
+.seg button.on .n { color: var(--muted); }
+.types { display: flex; gap: .35rem; flex-wrap: wrap; }
+.chip { border: 1px solid var(--line); background: transparent; border-radius: 999px; padding: .2rem .65rem .2rem .5rem; font-size: .84rem; color: var(--muted); display: inline-flex; align-items: center; gap: .4rem; text-transform: capitalize; }
+.chip .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--sev); }
+.chip.on { color: var(--ink); border-color: var(--sev); background: var(--sheet); }
+
+/* ---------- Issue list ---------- */
+ol.issues { list-style: none; margin: 0; padding: 0; }
+.issue { border-radius: 14px; transition: background .15s; }
+.issue + .issue { margin-top: 2px; }
+.issue:hover:not(.open) { background: color-mix(in srgb, var(--sheet) 55%, transparent); }
+.issue.open { background: var(--sheet); box-shadow: var(--shadow); margin: .7rem 0; }
+.issue.kbd { box-shadow: inset 0 0 0 1.5px var(--faint); }
+.issue.open.kbd { box-shadow: var(--shadow), inset 0 0 0 1.5px var(--faint); }
+.issue.diffing { box-shadow: var(--shadow), inset 0 0 0 2px var(--brand); }
+
+.row { display: grid; grid-template-columns: 2.1rem minmax(0, 1fr) auto; gap: .9rem; padding: .85rem 1rem; cursor: pointer; align-items: start; }
+.ball { width: 2.1rem; height: 2.1rem; border-radius: 50%; border: 2px solid var(--sev); color: var(--sev);
+  display: grid; place-items: center; font-weight: 700; font-size: .88rem; font-variant-numeric: tabular-nums; background: var(--sheet); }
+.settled .ball { background: var(--sev); color: var(--sheet); }
+.wontfix .ball { border-style: dashed; border-color: var(--faint); color: var(--faint); background: transparent; }
+.summary { font-weight: 600; font-size: 1.04rem; line-height: 1.35; letter-spacing: -.005em; margin-top: .2rem; }
+.settled .summary, .wontfix .summary { color: var(--muted); font-weight: 500; }
+.wontfix .summary { text-decoration: line-through; text-decoration-color: var(--faint); }
+.where { display: flex; gap: .4rem .6rem; flex-wrap: wrap; align-items: center; margin-top: .4rem; font-size: .84rem; color: var(--muted); }
+.kind { color: var(--sev); font-weight: 500; text-transform: capitalize; }
+.settled .kind, .wontfix .kind { color: var(--faint); }
+.outcome { color: var(--muted); }
+.outcome em { font-style: normal; color: var(--settled); font-weight: 500; }
+.wontfix .outcome em { color: var(--wontfix); }
+
+.loc { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 7px; background: var(--well); overflow: hidden; }
+.loc a { display: inline-flex; align-items: center; gap: .35rem; padding: .1rem .5rem; text-decoration: none; color: var(--ink); font-family: "JetBrains Mono", monospace; font-size: .76rem; }
+.loc a .dir { color: var(--faint); }
+.loc a .ln { color: var(--brand); }
+.loc a svg, .loc button svg { width: 12px; height: 12px; flex-shrink: 0; }
+.loc a:hover { background: var(--sheet); }
+.loc button { border: 0; border-left: 1px solid var(--line); background: transparent; padding: .18rem .45rem; color: var(--muted); display: inline-flex; align-items: center; gap: .3rem; font-size: .76rem; }
+.loc button:hover { color: var(--ink); background: var(--sheet); }
+.loc.stale a { text-decoration: line-through; text-decoration-color: var(--faint); }
+
+/* Whose move: the reason triage order is legible at a glance. */
+.turn { display: inline-flex; align-items: center; gap: .4rem; font-size: .82rem; border-radius: 999px; padding: .2rem .65rem .2rem .45rem; white-space: nowrap; margin-top: .2rem; }
+.turn i { width: 9px; height: 9px; border-radius: 50%; background: currentColor; }
+.turn.you { color: var(--you); background: var(--you-soft); }
+.turn.claude { color: var(--brand); background: var(--brand-soft); }
+.turn.working i { background: transparent; border: 2px solid currentColor; border-right-color: transparent; animation: spin .8s linear infinite; }
+.turn.done { color: var(--faint); padding-left: 0; padding-right: 0; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ---------- Expanded body ---------- */
+.body { padding: 0 1.25rem 1.25rem calc(1rem + 2.1rem + .9rem); }
+.part + .part { margin-top: 1.4rem; }
+.part h3 { font-size: .86rem; font-weight: 600; color: var(--muted); margin: 0 0 .4rem; letter-spacing: 0; }
+.detail { max-width: 68ch; }
+.detail p { margin: 0 0 .55rem; }
+.suggestion { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; margin-top: .3rem; max-width: 68ch; }
+.suggestion .cap { font-size: .8rem; color: var(--muted); padding: .35rem .7rem; background: var(--well); border-bottom: 1px solid var(--line); }
+.suggestion pre { margin: 0; padding: .6rem .75rem; font-size: .8rem; overflow-x: auto; background: var(--sheet); }
+
+.resolution { border-radius: 10px; padding: .8rem .95rem; max-width: 68ch; }
+.resolution.filled { background: color-mix(in srgb, var(--settled) 9%, var(--sheet)); border: 1px solid color-mix(in srgb, var(--settled) 30%, var(--line)); }
+.resolution.filled.wf { background: var(--well); border-color: var(--line); }
+.resolution .by { font-size: .84rem; color: var(--muted); display: flex; gap: .75rem; align-items: center; margin-bottom: .25rem; }
+.resolution .by b { color: var(--settled); font-weight: 600; }
+.resolution.wf .by b { color: var(--muted); }
+.resolution .by .ghost { margin-left: auto; padding: .15rem .55rem; font-size: .8rem; }
+.resolution p { margin: 0; }
+.resolution.empty { border: 1.5px dashed var(--line); color: var(--muted); font-size: .92rem; }
+.acts { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .7rem; }
+.btn { border-radius: 8px; padding: .38rem .85rem; font-size: .88rem; font-weight: 500; border: 1px solid var(--line); background: var(--sheet); color: var(--ink); }
+.btn:hover { border-color: var(--faint); }
+.btn.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+.btn.primary:hover { filter: brightness(1.06); }
+.btn.good { color: var(--settled); border-color: color-mix(in srgb, var(--settled) 45%, var(--line)); }
+textarea { width: 100%; display: block; background: var(--well); border: 1px solid var(--line); border-radius: 9px; padding: .55rem .7rem; resize: vertical; }
+textarea:focus { outline: none; border-color: var(--brand); }
+.resolution textarea { margin-top: .55rem; background: var(--sheet); }
+
+.thread { display: flex; flex-direction: column; gap: .8rem; max-width: 68ch; }
+.toggle { border: 0; background: none; padding: 0; color: var(--muted); font-weight: 600; font-size: .86rem; display: inline-flex; gap: .35rem; align-items: center; }
+.toggle:hover { color: var(--ink); }
+.toggle svg { width: 10px; height: 10px; transition: transform .15s; }
+.toggle.on svg { transform: rotate(90deg); }
+.cmt { display: grid; grid-template-columns: 1.75rem minmax(0,1fr); gap: .65rem; }
+.av { width: 1.75rem; height: 1.75rem; border-radius: 50%; display: grid; place-items: center; font-size: .72rem; font-weight: 700; }
+.av.claude { background: var(--brand-soft); color: var(--brand); }
+.av.user { background: var(--you-soft); color: var(--you); }
+.cmt .who { font-size: .84rem; color: var(--muted); }
+.cmt .who b { color: var(--ink); font-weight: 600; margin-right: .4rem; }
+.cmt p { margin: .1rem 0 0; }
+.working-line { display: flex; gap: .5rem; align-items: center; color: var(--brand); font-size: .88rem; padding-left: 2.4rem; }
+.working-line i { width: 10px; height: 10px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: spin .8s linear infinite; }
+.reply { padding-left: 2.4rem; }
+.reply .acts { justify-content: flex-end; margin-top: .45rem; }
+
+.keys { margin-top: 2rem; color: var(--faint); font-size: .84rem; display: flex; gap: 1rem; flex-wrap: wrap; }
+kbd { font-family: "JetBrains Mono", monospace; font-size: .74rem; color: var(--muted); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 0 .35rem; background: var(--sheet); }
+.none { color: var(--muted); padding: 2rem 1rem; }
+
+/* ---------- Diff drawer ---------- */
+.drawer { position: fixed; inset: 0 0 0 auto; width: min(720px, 94vw); background: var(--sheet); border-left: 1px solid var(--line);
+  box-shadow: -20px 0 60px rgba(27,30,46,.14); display: flex; flex-direction: column; z-index: 20;
+  transform: translateX(100%); visibility: hidden; transition: transform .28s cubic-bezier(.2,.8,.2,1), visibility 0s linear .28s; }
+.drawer.show { transform: none; visibility: visible; transition: transform .28s cubic-bezier(.2,.8,.2,1); }
+@media (min-width: 1500px) { body.drawer-open .page { margin-left: clamp(16px, 4vw, 3rem); max-width: calc(100vw - min(720px, 94vw) - 6rem); } }
+.d-head { padding: 1rem 1.1rem .8rem; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: .8rem; align-items: start; }
+.d-head .ball { width: 1.8rem; height: 1.8rem; font-size: .8rem; }
+.d-title { font-weight: 600; line-height: 1.3; }
+.d-path { font-family: "JetBrains Mono", monospace; font-size: .78rem; color: var(--muted); margin-top: .2rem; }
+.d-close { border: 0; background: transparent; color: var(--muted); width: 2rem; height: 2rem; border-radius: 8px; display: grid; place-items: center; }
+.d-close:hover { background: var(--well); color: var(--ink); }
+.d-bar { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; padding: .6rem 1.1rem; border-bottom: 1px solid var(--line); }
+.d-bar .seg button { font-size: .8rem; padding: .2rem .6rem; }
+.d-bar .spacer { flex: 1; }
+.d-locs { display: flex; gap: .35rem; flex-wrap: wrap; }
+.d-locs button { font-family: "JetBrains Mono", monospace; font-size: .74rem; border: 1px solid var(--line); background: transparent; border-radius: 6px; padding: .12rem .45rem; color: var(--muted); }
+.d-locs button.on { color: var(--ink); border-color: var(--brand); }
+.d-body { flex: 1; overflow: auto; background: var(--well); }
+.dr { display: grid; grid-template-columns: 3.2rem 3.2rem 1.2rem minmax(0,1fr); font-family: "JetBrains Mono", monospace; font-size: .78rem; line-height: 1.7; }
+.dr > div { padding: 0 .5rem; white-space: pre; }
+.dr .no { color: var(--faint); text-align: right; user-select: none; }
+.dr.add { background: var(--add); } .dr.add > div:nth-child(3) { color: var(--add-ink); }
+.dr.del { background: var(--del); } .dr.del > div:nth-child(3) { color: var(--del-ink); }
+.dr.hit { box-shadow: inset 3px 0 0 var(--brand); }
+.dr.hunk { color: var(--muted); background: var(--paper); }
+.dr.hunk > div:last-child { white-space: normal; padding: .2rem .5rem; }
+
+@media (max-width: 680px) {
+  .crumb { display: none; }
+  .row { grid-template-columns: 2.1rem minmax(0,1fr); }
+  .row .turn { grid-column: 2; justify-self: start; }
+  .body { padding-left: 1rem; }
+  .reply, .working-line { padding-left: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation-duration: 0s !important; }
+}
+</style>
+</head>
+<body>
+<div class="top">
+  <span class="brand"><span class="c">Code</span>Volley</span>
+  <span class="crumb">CodeVolley reviews</span>
+  <div class="top-right">
+    <span class="mock">Mockup with sample data</span>
+    <select class="ghost" id="editor" aria-label="Open files in">
+      <option value="vscode">Open in VS Code</option>
+      <option value="cursor">Open in Cursor</option>
+      <option value="idea">Open in JetBrains</option>
+      <option value="file">Open with default app</option>
+    </select>
+    <button class="ghost" id="theme" aria-label="Toggle theme">Theme</button>
+  </div>
+</div>
+
+<div class="page">
+  <h1>Store large files as hunks instead of full content</h1>
+  <p class="sub-meta">Revision 3 of <span class="mono">main…review/hunks</span>, captured from <span class="mono">~/Projects/CodeVolley</span></p>
+
+  <div class="rally">
+    <div class="court" id="court"></div>
+    <div class="rally-text" id="rallyText"></div>
+  </div>
+
+  <div class="filters">
+    <div class="seg" id="statusSeg"></div>
+    <div class="types" id="types"></div>
+  </div>
+
+  <ol class="issues" id="issues"></ol>
+
+  <div class="keys"><span><kbd>j</kbd> <kbd>k</kbd> move</span><span><kbd>enter</kbd> expand</span><span><kbd>o</kbd> open in editor</span><span><kbd>d</kbd> show diff</span><span><kbd>esc</kbd> close diff</span></div>
+</div>
+
+<aside class="drawer" id="drawer" aria-label="Diff">
+  <div class="d-head">
+    <span class="ball" id="dBall"></span>
+    <div><div class="d-title" id="dTitle"></div><div class="d-path" id="dPath"></div></div>
+    <button class="d-close" id="dClose" aria-label="Close diff">
+      <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 2l10 10M12 2L2 12"/></svg>
+    </button>
+  </div>
+  <div class="d-bar">
+    <div class="d-locs" id="dLocs"></div>
+    <span class="spacer"></span>
+    <div class="seg" id="ctxSeg"><button class="on">Hunk</button><button>Whole file</button></div>
+    <button class="btn" id="dEditor">Open in editor</button>
+  </div>
+  <div class="d-body" id="dBody"></div>
+</aside>
+
+<script>
+const CHECKOUT = "/home/notloc/Projects/CodeVolley";
+const SEV_ORDER = ["issue", "suggestion", "question", "nit", "praise"];
+const ICON_OPEN = `<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 2H2.5A.5.5 0 0 0 2 2.5v7a.5.5 0 0 0 .5.5h7a.5.5 0 0 0 .5-.5V7"/><path d="M7 2h3v3M10 2L5.5 6.5"/></svg>`;
+const ICON_DIFF = `<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M3 2v4M1 4h4M7 9h4"/></svg>`;
+const ICON_CARET = `<svg viewBox="0 0 10 10" fill="currentColor"><path d="M3 1.5L7.5 5 3 8.5z"/></svg>`;
+
+// turn: "you" (ball on your side), "claude" (awaitingClaude), "working" (claudeThinking)
+const issues = [
+  {
+    id: "t-7", severity: "issue", status: "open", turn: "working",
+    summary: "Hunk reconstruction drops the trailing newline on the last line of a file",
+    locations: [{ path: "src/daemon/content-store.ts", line: 142, endLine: 151 }],
+    detail: ["<code>applyHunks()</code> joins lines with <code>\\n</code> but never re-appends the terminator, so any file ending in a newline round-trips one byte shorter. The content hash then differs between revisions even when nothing changed, which defeats the <code>contentHash</code> skip in the UI.",
+             "To reproduce, capture a revision, submit a second revision with no edits, and compare hashes."],
+    suggestion: "const text = lines.join(\"\\n\");\nreturn endsWithNewline ? text + \"\\n\" : text;",
+    resolution: null,
+    comments: [{ a: "user", t: "12m", b: "Good catch. Does this also affect files stored as full content, or only the hunk path?" }],
+  },
+  {
+    id: "t-4", severity: "issue", status: "open", turn: "you",
+    summary: "Blob pool is never garbage-collected when a review is deleted",
+    locations: [{ path: "src/daemon/persistence.ts", line: 88 }, { path: "src/daemon/reviews-service.ts", line: 311 }],
+    detail: ["Deleting a review removes <code>review.json</code> but leaves every blob in <code>blobs/</code>. Blobs are deduped per review, so the pool is safe to drop along with the review directory."],
+    suggestion: null, resolution: null, comments: [],
+  },
+  {
+    id: "t-9", severity: "suggestion", status: "open", turn: "you",
+    summary: "Make the hunk threshold configurable instead of hard-coding 256 KB",
+    locations: [{ path: "src/daemon/content-store.ts", line: 23 }],
+    detail: ["Repos with large generated files would benefit from a lower threshold. <code>.codevolley/config.json</code> already holds the port, so this could sit beside it."],
+    suggestion: null, resolution: null, comments: [],
+  },
+  {
+    id: "t-11", severity: "question", status: "open", turn: "claude",
+    summary: "Should outdated threads re-anchor across renames?",
+    locations: [{ path: "src/daemon/reanchor.ts", line: 57, stale: true }],
+    detail: ["Re-anchoring matches on path only, so a rename between revisions orphans every issue on that file. Is that intentional, or should it follow <code>oldPath</code>?"],
+    suggestion: null, resolution: null,
+    comments: [{ a: "user", t: "4m", b: "Not intentional. Follow oldPath when the similarity is high enough." }],
+  },
+  {
+    id: "t-2", severity: "issue", status: "resolved", turn: null,
+    summary: "Race between submit_revision and an in-flight file fetch",
+    locations: [{ path: "web/src/components/DiffFile.tsx", line: 64 }],
+    detail: ["If a revision lands while <code>getFileContent</code> is in flight, the stale response overwrites the fresh one."],
+    suggestion: null,
+    resolution: { by: "Claude", rev: 2, t: "1h", body: "Added a cancellation guard keyed on <code>(revision, path)</code> so stale responses are dropped. Covered by a new test in <code>persistence.test.ts</code>." },
+    comments: [{ a: "user", t: "2h", b: "Fix it" }, { a: "claude", t: "1h", b: "Done in revision 2." }],
+  },
+  {
+    id: "t-5", severity: "nit", status: "wontfix", turn: null,
+    summary: "`hunkify` reads oddly; consider `toHunks`",
+    locations: [{ path: "src/daemon/content-store.ts", line: 101 }],
+    detail: ["Minor naming preference, to match <code>toPatch</code> elsewhere."],
+    suggestion: null,
+    resolution: { by: "you", rev: 2, t: "50m", body: "Keeping <code>hunkify</code>. It mirrors the term the docs use." },
+    comments: [],
+  },
+  {
+    id: "t-1", severity: "praise", status: "open", turn: "you",
+    summary: "Nice dedupe of identical blobs across revisions",
+    locations: [{ path: "src/daemon/content-store.ts", line: 40 }],
+    detail: ["Cuts storage for a ten-revision review by roughly 8× on this repo."],
+    suggestion: null, resolution: null, comments: [],
+  },
+];
+
+const DIFFS = {
+  "src/daemon/content-store.ts": [
+    ["hunk", "@@ -136,12 +136,14 @@ export function applyHunks(base: string, hunks: Hunk[]): string"],
+    ["ctx", 136, 136, "  const lines = base.split(\"\\n\");"],
+    ["ctx", 137, 137, "  let offset = 0;"],
+    ["ctx", 138, 138, "  for (const h of hunks) {"],
+    ["del", 139, null, "    lines.splice(h.start, h.count, ...h.lines);"],
+    ["add", null, 139, "    lines.splice(h.start + offset, h.count, ...h.lines);"],
+    ["add", null, 140, "    offset += h.lines.length - h.count;"],
+    ["ctx", 140, 141, "  }"],
+    ["add", null, 142, "  return lines.join(\"\\n\");", true],
+    ["del", 141, null, "  return lines.join(\"\\n\") + \"\\n\";"],
+    ["ctx", 142, 143, "}"],
+  ],
+};
+const fallbackDiff = (l) => [
+  ["hunk", `@@ -${l.line - 3},6 +${l.line - 3},7 @@`],
+  ["ctx", l.line - 3, l.line - 3, "  // …"],
+  ["ctx", l.line - 2, l.line - 2, "  const review = await this.load(id);"],
+  ["add", null, l.line - 1, "  if (!review) throw new NotFoundError(id);"],
+  ["add", null, l.line, "  await this.store.remove(review);", true],
+  ["ctx", l.line - 1, l.line + 1, "  this.events.emit(\"review_deleted\", { id });"],
+  ["ctx", l.line, l.line + 2, "}"],
+];
+
+let statusFilter = "play";
+const typeFilter = new Set();
+const expanded = new Set(["t-7"]);
+const showComments = new Set(["t-7", "t-11"]);
+const resolving = new Map();
+let kbdIdx = 0;
+let drawerIssue = null, drawerLoc = null;
+
+const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const ticks = (s) => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>");
+const settled = (i) => i.status !== "open";
+
+function editorUrl(l) {
+  const abs = `${CHECKOUT}/${l.path}`;
+  switch (document.getElementById("editor").value) {
+    case "vscode": return `vscode://file${abs}:${l.line}:1`;
+    case "cursor": return `cursor://file${abs}:${l.line}:1`;
+    case "idea": return `jetbrains://idea/navigate/reference?path=${encodeURIComponent(l.path)}:${l.line - 1}`;
+    default: return `file://${abs}`;
+  }
+}
+
+// Stable numbering: in play first by severity, then settled. Numbers don't shift when filtering.
+function ordered() {
+  const rank = (i) => (settled(i) ? 10 : 0) + SEV_ORDER.indexOf(i.severity);
+  return [...issues].sort((a, b) => rank(a) - rank(b));
+}
+const numOf = (id) => ordered().findIndex((i) => i.id === id) + 1;
+function visible() {
+  return ordered().filter((i) =>
+    (statusFilter === "all" ||
+     (statusFilter === "play" && !settled(i)) ||
+     (statusFilter === "you" && !settled(i) && i.turn === "you") ||
+     (statusFilter === "settled" && settled(i))) &&
+    (typeFilter.size === 0 || typeFilter.has(i.severity)));
+}
+
+function turnBadge(i) {
+  if (settled(i)) return `<span class="turn done">${i.status === "wontfix" ? "Won't fix" : "Resolved"}</span>`;
+  if (i.turn === "working") return `<span class="turn claude working"><i></i>Claude is working</span>`;
+  if (i.turn === "claude") return `<span class="turn claude"><i></i>Waiting on Claude</span>`;
+  return `<span class="turn you"><i></i>Needs you</span>`;
+}
+
+function loc(l, id, k) {
+  const cut = l.path.lastIndexOf("/") + 1;
+  const range = l.endLine ? `${l.line}–${l.endLine}` : l.line;
+  return `<span class="loc${l.stale ? " stale" : ""}">
+    <a href="${editorUrl(l)}" title="Open ${esc(l.path)} at line ${l.line} in your editor" onclick="event.stopPropagation()"><span><span class="dir">${l.path.slice(0, cut)}</span>${l.path.slice(cut)}<span class="ln">:${range}</span></span>${ICON_OPEN}</a>
+    <button title="Show the diff for this location" onclick="event.stopPropagation(); openDiff('${id}', ${k})">${ICON_DIFF}Diff</button>
+  </span>`;
+}
+
+function resolutionPart(i) {
+  if (i.resolution) {
+    const wf = i.status === "wontfix";
+    return `<div class="part"><h3>Resolution</h3><div class="resolution filled${wf ? " wf" : ""}">
+      <div class="by"><span><b>${wf ? "Won't fix" : "Resolved"}</b>, by ${i.resolution.by} in revision ${i.resolution.rev}, ${i.resolution.t} ago</span>
+        <button class="ghost" onclick="reopen('${i.id}')">Reopen</button></div>
+      <p>${i.resolution.body}</p></div></div>`;
+  }
+  if (i.severity === "praise") {
+    return `<div class="part"><h3>Resolution</h3><div class="resolution empty">Nothing to do here.
+      <div class="acts"><button class="btn good" onclick="ack('${i.id}')">Acknowledge</button></div></div></div>`;
+  }
+  const mode = resolving.get(i.id);
+  if (mode) {
+    const wf = mode === "wontfix";
+    return `<div class="part"><h3>Resolution</h3><div class="resolution empty">
+      ${wf ? "Say why this won't be fixed." : "Say what was done."}
+      <textarea rows="2" id="res-${i.id}" placeholder="${wf ? "Intentional, it matches the docs" : "Fixed in revision 4 by guarding the fetch"}"></textarea>
+      <div class="acts"><button class="btn ${wf ? "" : "primary"}" onclick="commitRes('${i.id}')">${wf ? "Mark won't fix" : "Resolve"}</button>
+      <button class="btn" onclick="cancelRes('${i.id}')">Cancel</button></div></div></div>`;
+  }
+  return `<div class="part"><h3>Resolution</h3><div class="resolution empty">
+    Not resolved yet. When it is, write down what was done or why not, so the outcome reads without the comments.
+    <div class="acts">
+      <button class="btn primary" onclick="fixIt('${i.id}')">Ask Claude to fix it</button>
+      <button class="btn good" onclick="startRes('${i.id}','resolved')">Resolve</button>
+      <button class="btn" onclick="startRes('${i.id}','wontfix')">Won't fix</button>
+    </div></div></div>`;
+}
+
+function commentsPart(i) {
+  const on = showComments.has(i.id), n = i.comments.length;
+  const head = `<button class="toggle${on ? " on" : ""}" onclick="toggleComments('${i.id}')">${ICON_CARET}${n ? `${n} comment${n > 1 ? "s" : ""}` : "Comments"}</button>`;
+  if (!on) return `<div class="part">${head}</div>`;
+  const list = i.comments.map((c) => `<div class="cmt"><span class="av ${c.a}">${c.a === "claude" ? "C" : "Y"}</span>
+    <div><div class="who"><b>${c.a === "claude" ? "Claude" : "You"}</b>${c.t} ago</div><p>${esc(c.b)}</p></div></div>`).join("");
+  const working = i.turn === "working" ? `<div class="working-line"><i></i>Claude is working on this</div>` : "";
+  return `<div class="part"><div class="thread">${head}${list}${working}
+    <div class="reply"><textarea rows="2" placeholder="Add a comment"></textarea><div class="acts"><button class="btn">Comment</button></div></div></div></div>`;
+}
+
+function render() {
+  const vis = visible();
+  kbdIdx = Math.min(kbdIdx, Math.max(0, vis.length - 1));
+
+  document.getElementById("issues").innerHTML = vis.map((i, idx) => {
+    const open = expanded.has(i.id);
+    const cls = [ "issue", open && "open", i.status === "resolved" && "settled", i.status === "wontfix" && "wontfix",
+                  idx === kbdIdx && "kbd", i.id === drawerIssue && "diffing" ].filter(Boolean).join(" ");
+    const outcome = settled(i) && !open && i.resolution
+      ? `<span class="outcome"><em>${i.status === "wontfix" ? "Won't fix:" : "Resolved:"}</em> ${i.resolution.body.replace(/<[^>]+>/g, "")}</span>` : "";
+    const meta = !open && i.comments.length && !settled(i) ? `<span>${i.comments.length} comment${i.comments.length > 1 ? "s" : ""}</span>` : "";
+    return `<li class="${cls}" style="--sev: var(--${i.severity})" data-id="${i.id}" id="issue-${i.id}">
+      <div class="row" onclick="toggle('${i.id}')">
+        <span class="ball">${i.status === "resolved" ? "✓" : numOf(i.id)}</span>
+        <div>
+          <div class="summary">${ticks(i.summary)}</div>
+          <div class="where"><span class="kind">${i.severity}</span>${i.locations.map((l, k) => loc(l, i.id, k)).join("")}${meta}${outcome}</div>
+        </div>
+        ${turnBadge(i)}
+      </div>
+      ${open ? `<div class="body">
+        <div class="part"><h3>Detail</h3><div class="detail">${i.detail.map((p) => `<p>${p}</p>`).join("")}</div>
+          ${i.suggestion ? `<div class="suggestion"><div class="cap">Suggested change</div><pre>${esc(i.suggestion)}</pre></div>` : ""}</div>
+        ${resolutionPart(i)}
+        ${commentsPart(i)}
+      </div>` : ""}
+    </li>`;
+  }).join("") || `<li class="none">${statusFilter === "you" ? "Nothing needs you right now." : "No issues match these filters."}</li>`;
+
+  // Rally strip
+  document.getElementById("court").innerHTML = ordered().map((i) =>
+    `<button class="pip${i.status === "resolved" ? " settled" : ""}${i.status === "wontfix" ? " wontfix" : ""}" style="--sev: var(--${i.severity})"
+       title="#${numOf(i.id)} ${esc(i.summary)}" onclick="jump('${i.id}')">${i.status === "resolved" ? "✓" : ""}</button>`).join("");
+  const inPlay = issues.filter((i) => !settled(i)).length;
+  const yours = issues.filter((i) => !settled(i) && i.turn === "you").length;
+  document.getElementById("rallyText").innerHTML =
+    `<b>${issues.length - inPlay} of ${issues.length}</b> closed, <b>${yours}</b> need${yours === 1 ? "s" : ""} you`;
+
+  const counts = { play: inPlay, you: yours, settled: issues.length - inPlay, all: issues.length };
+  document.getElementById("statusSeg").innerHTML = [["play", "Open"], ["you", "Needs you"], ["settled", "Closed"], ["all", "All"]]
+    .map(([k, label]) => `<button class="${statusFilter === k ? "on" : ""}" onclick="setStatus('${k}')">${label}<span class="n">${counts[k]}</span></button>`).join("");
+  document.getElementById("types").innerHTML = SEV_ORDER.map((s) =>
+    `<button class="chip${typeFilter.has(s) ? " on" : ""}" style="--sev: var(--${s})" onclick="toggleType('${s}')"><span class="dot"></span>${s}</button>`).join("");
+}
+
+function toggle(id) { expanded.has(id) ? expanded.delete(id) : expanded.add(id); render(); }
+function toggleComments(id) { showComments.has(id) ? showComments.delete(id) : showComments.add(id); render(); }
+function setStatus(k) { statusFilter = k; kbdIdx = 0; render(); }
+function toggleType(s) { typeFilter.has(s) ? typeFilter.delete(s) : typeFilter.add(s); kbdIdx = 0; render(); }
+function jump(id) {
+  const i = issues.find((x) => x.id === id);
+  if (!visible().includes(i)) { statusFilter = "all"; typeFilter.clear(); }
+  expanded.add(id); render();
+  document.getElementById("issue-" + id).scrollIntoView({ behavior: "smooth", block: "center" });
+}
+function startRes(id, mode) { resolving.set(id, mode); render(); document.getElementById("res-" + id)?.focus(); }
+function cancelRes(id) { resolving.delete(id); render(); }
+function commitRes(id) {
+  const i = issues.find((x) => x.id === id), mode = resolving.get(id);
+  const body = document.getElementById("res-" + id).value.trim() || (mode === "wontfix" ? "No reason given." : "Resolved.");
+  Object.assign(i, { status: mode, turn: null, resolution: { by: "you", rev: 3, t: "0m", body: esc(body) } });
+  resolving.delete(id); expanded.delete(id); render();
+}
+function reopen(id) { Object.assign(issues.find((x) => x.id === id), { status: "open", turn: "you", resolution: null }); render(); }
+function ack(id) { Object.assign(issues.find((x) => x.id === id), { status: "resolved", turn: null, resolution: { by: "you", rev: 3, t: "0m", body: "Acknowledged." } }); expanded.delete(id); render(); }
+function fixIt(id) {
+  const i = issues.find((x) => x.id === id);
+  i.comments.push({ a: "user", t: "0m", b: "Fix it" }); i.turn = "working"; showComments.add(id); render();
+}
+
+// ----- Diff drawer -----
+function openDiff(id, k) {
+  const i = issues.find((x) => x.id === id);
+  drawerIssue = id; drawerLoc = i.locations[k];
+  const ball = document.getElementById("dBall");
+  ball.style.setProperty("--sev", `var(--${i.severity})`);
+  ball.textContent = numOf(id);
+  document.getElementById("dTitle").innerHTML = ticks(i.summary);
+  document.getElementById("dPath").textContent = `${drawerLoc.path}, line ${drawerLoc.line}`;
+  const locs = document.getElementById("dLocs");
+  locs.innerHTML = i.locations.length > 1
+    ? i.locations.map((l, n) => `<button class="${n === k ? "on" : ""}" onclick="openDiff('${id}', ${n})">${l.path.split("/").pop()}:${l.line}</button>`).join("") : "";
+  const rows = DIFFS[drawerLoc.path] ?? fallbackDiff(drawerLoc);
+  document.getElementById("dBody").innerHTML = rows.map((r) => r[0] === "hunk"
+    ? `<div class="dr hunk"><div></div><div></div><div></div><div>${esc(r[1])}</div></div>`
+    : `<div class="dr ${r[0]}${r[4] ? " hit" : ""}"><div class="no">${r[1] ?? ""}</div><div class="no">${r[2] ?? ""}</div><div>${r[0] === "add" ? "+" : r[0] === "del" ? "−" : ""}</div><div>${esc(r[3])}</div></div>`).join("");
+  document.getElementById("drawer").classList.add("show");
+  document.body.classList.add("drawer-open");
+  render();
+}
+function closeDiff() {
+  drawerIssue = null;
+  document.getElementById("drawer").classList.remove("show");
+  document.body.classList.remove("drawer-open");
+  render();
+}
+document.getElementById("dClose").onclick = closeDiff;
+document.getElementById("dEditor").onclick = () => { if (drawerLoc) location.href = editorUrl(drawerLoc); };
+document.querySelectorAll("#ctxSeg button").forEach((b) => b.onclick = () =>
+  document.querySelectorAll("#ctxSeg button").forEach((x) => x.classList.toggle("on", x === b)));
+
+// ----- Theme -----
+document.getElementById("theme").onclick = () => {
+  const root = document.documentElement;
+  const dark = root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  root.dataset.theme = dark ? "light" : "dark";
+};
+
+// ----- Keyboard -----
+addEventListener("keydown", (e) => {
+  if (e.target.matches("textarea, select, input")) return;
+  const vis = visible(), cur = vis[kbdIdx];
+  if (e.key === "j") kbdIdx = Math.min(vis.length - 1, kbdIdx + 1);
+  else if (e.key === "k") kbdIdx = Math.max(0, kbdIdx - 1);
+  else if (e.key === "Enter" && cur) return toggle(cur.id);
+  else if (e.key === "o" && cur) return void (location.href = editorUrl(cur.locations[0]));
+  else if (e.key === "d" && cur) return openDiff(cur.id, 0);
+  else if (e.key === "Escape") return closeDiff();
+  else return;
+  render();
+  if (drawerIssue && vis[kbdIdx]) openDiff(vis[kbdIdx].id, 0);
+  document.querySelector(".issue.kbd")?.scrollIntoView({ block: "nearest" });
+});
+document.getElementById("editor").onchange = render;
+
+render();
+</script>
+</body>
+</html>

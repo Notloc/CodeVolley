@@ -3,7 +3,7 @@
 **Status:** Draft for implementation · **Author:** Claude + Colton · **Date:** 2026-07-07
 **Name:** `CodeVolley` (MCP server name `CodeVolley`, so tools surface as `mcp__CodeVolley__*`)
 
-A local MCP server + web UI for collaborative, thread-based code review between Claude and a developer. Claude submits a diff and streams line-anchored comment threads as it reviews; the developer reads, replies, resolves, and opens threads of their own in the browser. Claude picks up UI activity through a long-polling wait tool, so the loop feels live without chat nudges.
+A local MCP server + web UI for collaborative, issue-based code review between Claude and a developer. Claude submits a diff and streams issues as it reviews — each a summary, a detail, the code locations it concerns, a discussion, and eventually a written resolution; the developer reads, comments, resolves, and files issues of their own in the browser. Claude picks up UI activity through a long-polling wait tool, so the loop feels live without chat nudges.
 
 Built in the mold of CodeCanon: a repo-local server launched via stdio MCP, an embedded HTTP server for the UI, JSON persistence in a dot-directory at the repo root.
 
@@ -13,10 +13,11 @@ Built in the mold of CodeCanon: a repo-local server launched via stdio MCP, an e
 
 | Concept | Summary |
 |---|---|
-| **Review** | The unit of work. Owns revisions, threads, notes, and an event log. Resolved by id or title. Status `open` or `closed`. |
+| **Review** | The unit of work. Owns revisions, issues, notes, and an event log. Resolved by id or title. Status `open` or `closed`. |
 | **Revision** | An immutable snapshot of the diff under review (Gerrit "patchset" model). Numbered 1..n. Submitting a new revision never mutates an old one. |
-| **Thread** | A conversation anchored to a line (or line range) of a file in a revision. Has a severity, a status, and an ordered list of comments. |
-| **Comment** | One message in a thread. Author is `claude` or `user`. Body is markdown. |
+| **Issue** | One finding: a one-line summary, a markdown detail, one or more locations (lines or ranges of files in a revision), a severity, a status, a discussion, and — once closed — a resolution. Issues are listed in a Claude-set priority order. (Issues replaced line-anchored comment threads in schema v2 — see [docs/issues-redesign.md](docs/issues-redesign.md).) |
+| **Resolution** | How an issue was closed: `resolved` or `wontfix`, a note saying what was done or why not, who closed it, and in which revision. |
+| **Comment** | One message in an issue's discussion. Author is `claude` or `user`. Body is markdown. |
 | **Note** | A review-level message not anchored to any line — progress ticker entries, the final summary, or user directives ("skip the style stuff"). |
 | **Event** | An append-only log entry with a monotonically increasing `seq`. The `wait_for_activity` cursor runs over this log. |
 
@@ -31,7 +32,7 @@ Built in the mold of CodeCanon: a repo-local server launched via stdio MCP, an e
 CodeVolley splits into two independently-running pieces rather than one process wearing both hats:
 
 - **UI daemon** — owns `.codevolley/`, the embedded HTTP UI, and the SSE event stream. Long-running and independent of any Claude Code session. **Started manually** by the developer (e.g. `codevolley serve` from the repo root) and left running for as long as they want the UI reachable. Nothing auto-launches it — if you want to just browse a review, you don't need Claude Code open at all, as long as you started the daemon yourself.
-- **MCP adapter** — the thin stdio process Claude Code spawns per session, one process per session per repo (stdio has no cross-session sharing, so one adapter can never serve two repos). It holds no state of its own: every tool call is proxied to the UI daemon's internal HTTP API (e.g. `POST /internal/threads`, `GET /internal/events?after=42` for `wait_for_activity`'s long poll) and the response translated back into an MCP tool result.
+- **MCP adapter** — the thin stdio process Claude Code spawns per session, one process per session per repo (stdio has no cross-session sharing, so one adapter can never serve two repos). It holds no state of its own: every tool call is proxied to the UI daemon's internal HTTP API (e.g. `POST /internal/reviews/:id/issues`, `GET /internal/events?after=42` for `wait_for_activity`'s long poll) and the response translated back into an MCP tool result.
 
 The adapter never spawns the daemon. If a tool call comes in and the daemon isn't reachable on its port, the call fails with a structured error (§6) naming the exact start command — Claude surfaces that to the user and retries once it's running. This check happens on every call, not just once at adapter startup, so starting the daemon mid-session unblocks the very next tool call with no session restart needed.
 
@@ -54,7 +55,7 @@ Shapes below are the tool-facing JSON contract. Internal storage is the implemen
   "createdAt": "…",
   "url": "http://localhost:4877/review/rv-a3f8",
   "revisions": [ /* Revision, ascending */ ],
-  "threads":   [ /* Thread */ ],
+  "issues":    [ /* Issue */ ],
   "notes":     [ /* Note */ ],
   "lastSeq": 42                   // highest event seq — hand to wait_for_activity
 }
@@ -65,7 +66,7 @@ Shapes below are the tool-facing JSON contract. Internal storage is the implemen
 ```jsonc
 {
   "number": 2,
-  "message": "Fixes from threads t-4, t-7",
+  "message": "Fixes for t-4, t-7",
   "base": "8f21c0d",             // resolved SHA
   "head": "WORKTREE",            // resolved SHA, or the literal "WORKTREE"
   "paths": [":!vue/", ":!war/WEB-INF/jsp/", ":!war/WEB-INF/tags/"],
@@ -74,7 +75,7 @@ Shapes below are the tool-facing JSON contract. Internal storage is the implemen
     { "path": "src/com/…/Foo.java", "status": "modified" }
     // status: added | modified | deleted | renamed | binary
     // renamed carries oldPath. binary files (detected via git) skip full-content
-    // capture entirely — no diff, no thread-anchoring, just presence.
+    // capture entirely — no diff, no issue locations, just presence.
   ]
 }
 ```
@@ -83,36 +84,52 @@ Shapes below are the tool-facing JSON contract. Internal storage is the implemen
 
 **Worktree heads are snapshots.** When head is `WORKTREE`, content is captured at submit time. Later edits to the working tree do not change the revision — that's what `submit_revision` is for.
 
-### Thread
+### Issue
 
 ```jsonc
 {
-  "id": "t-4",
+  "id": "t-4",                   // shown as #4; the "t-" prefix predates issues
   "severity": "issue",           // issue | suggestion | question | nit | praise
-  "status": "open",              // open | resolved | wontfix
-  "title": "Enum passed as toString()",
-  "anchor": {                     // original anchor, never mutated
-    "revision": 1,
-    "path": "src/com/…/FooRepo.java",
-    "side": "NEW",               // NEW | OLD
-    "line": 118,
-    "endLine": null               // optional range end (inclusive)
+  "status": "resolved",          // open | resolved | wontfix
+  "summary": "Enum passed as toString()",
+  "detail": "…markdown: what's wrong, why it matters, the fix…",
+  "author": "claude",            // who filed it
+  "createdAt": "…",
+  "priority": 2,                 // display rank, lower first; null = unranked (after ranked, creation order)
+  "locations": [
+    {
+      "anchor": {                 // where it was filed, never mutated
+        "revision": 1,
+        "path": "src/com/…/FooRepo.java",
+        "side": "NEW",           // NEW | OLD
+        "line": 118,
+        "endLine": null           // optional range end (inclusive)
+      },
+      "currentAnchor": { "revision": 2, "line": 121, "…": "…" },
+      "anchorState": "current"   // current | outdated
+    }
+  ],
+  "suggestion": "repo.getMany(scope, query, status);",  // optional replacement code for the first location's range
+  "resolution": {                 // null while open; cleared on reopen
+    "status": "resolved",        // resolved | wontfix
+    "body": "Passes the enum through; FooRepo.getMany now takes Status.",
+    "author": "claude",
+    "revision": 2,
+    "at": "…"
   },
-  "currentAnchor": { "revision": 2, "line": 121, "…": "…" },
-  "anchorState": "current",      // current | outdated
-  "suggestion": "repo.getMany(scope, query, status);",  // optional replacement code for the anchored range
   "comments": [
-    { "id": "c-1", "author": "claude", "body": "…markdown…", "createdAt": "…" },
-    { "id": "c-2", "author": "user",   "body": "…", "createdAt": "…" }
-  ]
+    { "id": "c-1", "author": "user", "body": "…markdown…", "createdAt": "…" }
+  ],
+  "awaitingClaude": false,       // user input Claude hasn't handled
+  "claudeThinking": false        // Claude has focused this issue
 }
 ```
 
 Severity guide (aligns with the existing review skill's vocabulary): `issue` = should fix before merge; `suggestion` = consider / non-blocking improvement; `question` = reviewer needs information; `nit` = trivia, take or leave; `praise` = positive callout. The UI should style these distinctly and let the user filter by them.
 
-Threads may anchor to **any line of any file present in the revision** (either side), not just changed lines — full content is stored, and reviewers legitimately comment on unchanged context. Anchoring to a file not in the revision is an error (see §6).
+Locations may point at **any line of any file present in the revision** (either side), not just changed lines — full content is stored, and reviewers legitimately comment on unchanged context. Anchoring to a file not in the revision is an error (see §6).
 
-**Anchoring is independent of diff rendering.** An anchor is a position in the revision's base or head file content — never a position in a particular diff view. This is what allows the UI to offer view lenses (per-commit narrowing, §5) without invalidating threads: however the diff is sliced for display, every thread still lands on its line.
+**Anchoring is independent of diff rendering.** An anchor is a position in the revision's base or head file content — never a position in a particular diff view. This is what allows the UI to offer view lenses (per-commit narrowing, §5) without invalidating locations: however the diff is sliced for display, every location still lands on its line.
 
 ### Note
 
@@ -129,13 +146,13 @@ Threads may anchor to **any line of any file present in the revision** (either s
 { "seq": 43, "createdAt": "…", "actor": "user", "type": "comment_added", "payload": { /* see §4 */ } }
 ```
 
-Types: `thread_created`, `comment_added`, `comment_edited`, `thread_status_changed`, `note_added`, `revision_submitted`, `user_done`, `review_closed`, `review_reopened`. Every state change appends an event, whichever side caused it.
+Types: `issue_created`, `comment_added`, `comment_edited`, `issue_resolved`, `issue_reopened`, `resolution_edited`, `issues_ordered`, `issue_attention_cleared`, `issue_focused`, `note_added`, `revision_submitted`, `user_done`, `review_closed`, `review_reopened`. Every state change appends an event, whichever side caused it.
 
 ---
 
 ## 3. MCP tools
 
-Eleven tools. All take `review` (id or title) except `create_review`. Errors are structured (§6).
+Fifteen tools. All take `review` (id or title) except `create_review`. Errors are structured (§6).
 
 ### `create_review`
 
@@ -157,73 +174,106 @@ The server should open (or offer) the URL; at minimum the tool result carries it
 
 ### `submit_revision`
 
-Capture a new immutable revision and re-anchor open threads.
+Capture a new immutable revision and re-anchor every issue's locations.
 
 ```jsonc
 // params — base/head/paths default to the previous revision's values (WORKTREE is re-captured)
-{ "review": "rv-a3f8", "message": "Fixes from threads t-4, t-7", "base": "…?", "head": "…?", "paths": ["…?"] }
+{ "review": "rv-a3f8", "message": "Fixes for t-4, t-7", "base": "…?", "head": "…?", "paths": ["…?"] }
 // result
 {
   "revision": 2,
   "files": [ … ],
-  "reanchored": [ { "thread": "t-2", "line": 121 } ],
-  "outdated":   [ "t-4", "t-7" ]   // re-anchor failed — Claude should re-inspect these
+  "reanchored": [ { "issue": "t-2", "path": "src/…/Foo.java", "line": 121 } ],  // one entry per location found
+  "outdated":   [ "t-4", "t-7" ]   // every location lost on this submission — Claude should re-inspect these
 }
 ```
 
 Submitting to a `closed` review reopens it (logged as an event).
 
-**Re-anchoring (behavioral contract, implementation free):** for each thread not already `outdated`, locate the anchored line in the new revision by exact line-content match with surrounding-context corroboration (git-apply-style fuzz is the right mental model). Unambiguous match → update `currentAnchor`, keep `anchorState: current`. No match or ambiguous → `anchorState: outdated`; the thread keeps its original anchor and the UI shows it against the old revision's context under an "Outdated" grouping. `resolved`/`wontfix` threads may be skipped (mark `outdated` without search). The `outdated` list in the result is the important part: after a fix pass, it tells Claude exactly which threads to re-verify and resolve.
+**Re-anchoring (behavioral contract, implementation free):** for every location of every issue — including locations already `outdated`, retried from the last revision they were found in — locate the line in the new revision by exact line-content match with surrounding-context corroboration (git-apply-style fuzz is the right mental model). Unambiguous match → update `currentAnchor`, `anchorState: current`. No match or ambiguous → `anchorState: outdated`; the location keeps its last good `currentAnchor`. An issue appears in `outdated` only when this submission leaves **all** of its locations outdated — an issue still found somewhere hasn't been dealt with. After a fix pass, that list tells Claude which issues to re-verify and resolve.
 
-### `create_thread`
+### `create_issue`
 
 ```jsonc
 // params
 {
   "review": "rv-a3f8",
-  "path": "src/com/…/FooRepo.java",
-  "line": 118,
-  "end_line": null,              // optional
-  "side": "NEW",                 // optional, default NEW
   "severity": "issue",
-  "title": "Enum passed as toString()",
-  "body": "…markdown, may include code blocks…",
-  "suggestion": null              // optional replacement code for the anchored range
+  "summary": "Enum passed as toString()",
+  "detail": "…markdown, may include code blocks…",
+  "locations": [
+    { "path": "src/com/…/FooRepo.java", "line": 118, "end_line": null, "side": "NEW" }  // end_line, side optional
+  ],
+  "suggestion": null,             // optional replacement code for the first location's range
+  "priority": null                // optional; usually set afterwards with order_issues
 }
 // result
-{ "thread": "t-4" }
+{ "issue": "t-4" }
 ```
 
-Anchors against the **latest revision**. `title` is the collapsed one-line summary in the UI; `body` is the full first comment.
+Locations point into the **latest revision**; every one is validated, and one bad location rejects the whole issue. One finding is one issue — the same problem in several places is one issue with several locations.
 
-### `reply`
+### `comment`
 
 ```jsonc
 // params
-{ "review": "rv-a3f8", "thread": "t-4", "body": "…", "status": "resolved" }  // status optional — transition in the same call
+{ "review": "rv-a3f8", "issue": "t-4", "body": "…" }
 // result
-{ "thread": "t-4", "status": "resolved" }
+{ "issue": "t-4", "comment": "c-2" }
 ```
+
+Comments never change status — closing goes through `resolve_issue`, so every closed issue carries a note.
 
 ### `edit_comment`
 
-Edit a comment's body. Only the comment's own author may edit it — an MCP tool call is always actor `claude`, so this can only target Claude's own comments; the UI offers the equivalent for the user's own comments directly (not through this tool). Editing truncates the thread: every comment after the edited one is discarded, since later replies may have been responding to the old text — the same reasoning behind message-edit truncation in a chat transcript.
+Edit a comment's body. Only the comment's own author may edit it — an MCP tool call is always actor `claude`, so this can only target Claude's own comments; the UI offers the equivalent for the user's own comments directly (not through this tool). Editing truncates the discussion: every comment after the edited one is discarded, since later replies may have been responding to the old text — the same reasoning behind message-edit truncation in a chat transcript.
 
 ```jsonc
 // params
-{ "review": "rv-a3f8", "thread": "t-4", "comment": "c-2", "body": "…new markdown…" }
+{ "review": "rv-a3f8", "issue": "t-4", "comment": "c-2", "body": "…new markdown…" }
 // result
-{ "thread": "t-4", "comments": [ /* the thread's comments, post-truncation */ ] }
+{ "issue": "t-4", "comments": [ /* the issue's comments, post-truncation */ ] }
 ```
 
-### `set_status`
+### `resolve_issue`
 
-Status change without a comment (the UI gives the user buttons for the same transitions).
+Close an issue with a resolution note. The note is shown in place of the discussion, so it should stand alone. Resolving a closed issue replaces its resolution.
 
 ```jsonc
 // params
-{ "review": "rv-a3f8", "thread": "t-4", "status": "wontfix" }   // open | resolved | wontfix
+{ "review": "rv-a3f8", "issue": "t-4", "status": "resolved", "resolution": "…what changed, or why not…" }  // resolved | wontfix
+// result
+{ "issue": "t-4", "resolution": { /* Resolution */ } }
 ```
+
+### `reopen_issue`
+
+```jsonc
+// params
+{ "review": "rv-a3f8", "issue": "t-4" }   // clears the resolution; the event log keeps it
+```
+
+### `order_issues`
+
+Rank issues for display. Listed issues get priorities 1..n in order; the rest follow in their existing order.
+
+```jsonc
+// params
+{ "review": "rv-a3f8", "issues": ["t-7", "t-2", "t-4"] }
+// result
+{ "order": ["t-7", "t-2", "t-4", "t-1", "…"] }
+```
+
+### `focus_issue` / `acknowledge_issue`
+
+```jsonc
+// params (both)
+{ "review": "rv-a3f8", "issue": "t-4" }
+```
+
+`focus_issue` marks the issue Claude is working on (one at a time); `acknowledge_issue` clears `awaitingClaude` without a comment.
+
+The UI additionally edits resolution notes (`PUT …/issues/:id/resolution`); there's no tool for it, since Claude can re-resolve.
 
 ### `post_note`
 
@@ -253,8 +303,8 @@ Full state snapshot — the resume/recovery tool. A fresh Claude session reconst
 
 ```jsonc
 // params
-{ "review": "rv-a3f8", "status": ["open"], "path": null }   // optional thread filters; default: everything
-// result: the Review shape from §2, threads filtered as requested, always with lastSeq
+{ "review": "rv-a3f8", "status": ["open"], "path": null }   // optional issue filters (path matches any location); default: everything
+// result: the Review shape from §2, issues filtered as requested, always with lastSeq
 ```
 
 ### `close_review`
@@ -266,7 +316,7 @@ Full state snapshot — the resume/recovery tool. A fresh Claude session reconst
 
 Posts the summary as a `summary` note, sets status `closed`, UI shows a closed banner with the summary. The user can also close from the UI (event `review_closed`, actor `user`).
 
-While a review is `closed`, `create_thread`, `reply`, `edit_comment`, `set_status`, and `post_note` are rejected (§6) — the caller must `reopen_review` first. `submit_revision` remains the sole exception: submitting new work is itself an unambiguous signal to reopen, so it does so implicitly (§3, `submit_revision`).
+While a review is `closed`, every issue tool and `post_note` are rejected (§6) — the caller must `reopen_review` first. `submit_revision` remains the sole exception: submitting new work is itself an unambiguous signal to reopen, so it does so implicitly (§3, `submit_revision`).
 
 ### `reopen_review`
 
@@ -285,10 +335,14 @@ Payloads carry enough context that Claude can usually act **without** a follow-u
 
 | Type | Payload |
 |---|---|
-| `thread_created` | The full Thread object. |
-| `comment_added` | `{ "thread": <full Thread including all comments>, "comment": <the new Comment> }` — full thread included because replying well requires the conversation, and threads are short. |
-| `comment_edited` | `{ "thread": <full Thread, post-truncation>, "comment": <the edited Comment>, "truncated": [<comment ids removed>] }` |
-| `thread_status_changed` | `{ "thread": "t-4", "status": "wontfix", "path": "…", "title": "…" }` |
+| `issue_created` | The full Issue object. |
+| `comment_added` | `{ "issue": <full Issue including all comments>, "comment": <the new Comment> }` — full issue included because replying well requires the discussion. |
+| `comment_edited` | `{ "issue": <full Issue, post-truncation>, "comment": <the edited Comment>, "truncated": [<comment ids removed>] }` |
+| `issue_resolved` | `{ "issue": "t-4", "summary": "…", "status": "wontfix", "resolution": <Resolution> }` |
+| `issue_reopened` | `{ "issue": "t-4", "summary": "…" }` |
+| `resolution_edited` | `{ "issue": "t-4", "summary": "…", "resolution": <Resolution> }` |
+| `issues_ordered` | `{ "order": ["t-7", "t-2", …] }` |
+| `issue_focused` / `issue_attention_cleared` | `{ "issue": "t-4", "summary": "…" }` (focus adds `unfocused`). |
 | `note_added` | The Note. User-authored notes are directives — Claude should treat them as steering input. |
 | `revision_submitted` | `{ "revision": 2 }` (Claude-actor only; excluded from the user-filtered stream). |
 | `user_done` | `{}` — the user clicked "Done for now". Signals Claude to exit the wait loop and wrap up (address anything outstanding, then `close_review` or summarize in chat). |
@@ -301,11 +355,11 @@ Payloads carry enough context that Claude can usually act **without** a follow-u
 
 What it must let the user **do** (design freedom on everything else):
 
-- **Diff viewing** — per-file side-by-side (unified as a toggle), file tree with per-file open-thread counts, revision switcher, old↔new revision comparison for a file. Threads render inline at their anchor; `outdated` threads group separately, shown against their original revision's context.
-- **View lenses** — narrow the displayed diff to a commit sub-range within the revision (e.g. just the latest commit, or commit-by-commit), computed on demand via git; no new revision and no Claude involvement. Because anchors live in revision content, not in a diff rendering (§2), threads survive lens changes. Thread creation inside a lens is allowed when the target line's content exists identically at the revision head (or base, for OLD-side) — the same matcher re-anchoring uses; otherwise the UI explains the line was superseded and offers the full view. Lenses are unavailable when the sub-range isn't expressible in git history (e.g. a squashed range); degrade to the full view.
-- **Thread actions** — create a thread on any line/range of either side (not on `binary`-status files); reply; edit or retract your own comment (truncates later replies in the thread, mirroring `edit_comment`, §3); resolve / reopen / mark wontfix; filter by status and severity. A `suggestion` on a thread renders as a proposed-change block.
+- **Diff viewing** — per-file side-by-side (unified as a toggle), file tree with per-file open-issue counts, revision switcher, old↔new revision comparison for a file. (Since the issues redesign, issues no longer render inline in the diff — see the issue list below.)
+- **View lenses** — narrow the displayed diff to a commit sub-range within the revision (e.g. just the latest commit, or commit-by-commit), computed on demand via git; no new revision and no Claude involvement. Because anchors live in revision content, not in a diff rendering (§2), locations survive lens changes. Filing issues inside a lens is allowed when the target line's content exists identically at the revision head (or base, for OLD-side) — the same matcher re-anchoring uses; otherwise the UI explains the line was superseded and offers the full view. Lenses are unavailable when the sub-range isn't expressible in git history (e.g. a squashed range); degrade to the full view.
+- **Issue list** — issues in priority order, each with its summary, detail, locations (links that open the file in the user's editor, plus a diff drawer), resolution and discussion. File an issue; comment; edit your own comment (truncates later ones, mirroring `edit_comment`, §3); resolve or mark won't-fix with a note, edit a note, reopen; filter by status and severity. A `suggestion` renders as a proposed-change block.
 - **Review-level actions** — write a note (directive to Claude); **"Done for now"** button emitting `user_done`; close review.
-- **Liveness** — the UI updates live (SSE or websocket) as Claude streams threads and notes in; no manual refresh.
+- **Liveness** — the UI updates live (SSE or websocket) as Claude streams issues and notes in; no manual refresh.
 - **Presence** — a status line showing the latest `progress` note, plus an indicator derived from server state: "Claude is listening" while a `wait_for_activity` call is open, "Claude is working" otherwise (while the review is open). This is what makes the collaboration feel two-way.
 - **Multiple reviews** — a picker across the persisted reviews in `.codevolley/`.
 
@@ -317,13 +371,13 @@ Server: embedded HTTP on localhost, fixed default port (e.g. 4877), configurable
 
 Structured, self-correcting error strings (the caller is a model — errors should teach):
 
-- Unknown review/thread id → include the list of valid ids (+titles for reviews).
-- `create_thread` on a path not in the latest revision → say so and include the revision's valid paths.
-- `create_thread` on a `binary`-status file → say so; binary files have no line content to anchor to.
+- Unknown review/issue id → include the list of valid ids (+titles for reviews).
+- `create_issue` with a location on a path not in the latest revision → say so and include the revision's valid paths.
+- `create_issue` with a location on a `binary`-status file → say so; binary files have no line content to anchor to.
 - Line out of range → include the file's line count on that side.
 - Invalid committish in `create_review`/`submit_revision` → surface git's stderr.
 - `wait_for_activity` with `after` > `lastSeq` → error (cursor from the future indicates a bug), include current `lastSeq`.
-- `create_thread`, `reply`, `edit_comment`, `set_status`, or `post_note` on a `closed` review → error naming the review and pointing at `reopen_review`.
+- Any issue tool or `post_note` on a `closed` review → error naming the review and pointing at `reopen_review`.
 - `edit_comment` on a comment not authored by the caller → error naming the actual author.
 - Any tool call when the UI daemon isn't reachable → error naming the start command (`codevolley serve`); Claude should tell the user and retry the call once it's running — no session restart needed.
 
@@ -334,14 +388,14 @@ Structured, self-correcting error strings (the caller is a model — errors shou
 For the implementer's intuition — the companion skill drives this sequence:
 
 1. **Open.** (Assumes the user has already started the UI daemon — `codevolley serve` — for this repo; if not, `create_review` fails with the daemon-not-running error and Claude asks them to start it.) Claude computes the merge-base, calls `create_review` (excluding frontend paths), hands the user the URL, posts a `progress` note with the review plan.
-2. **Stream.** Claude reviews file-by-file (existing two-pass methodology). Each verified finding becomes `create_thread` immediately — the user reads and replies while Claude is still reviewing.
-3. **Converse.** Claude interleaves reviewing with draining `wait_for_activity`; after the final pass it parks in the wait loop. User replies get thread replies; user threads get investigated and answered; user notes steer the remaining review.
-4. **Fix.** The user replies "fix it" on a thread → Claude edits the code → `submit_revision` → the result's `outdated` list tells Claude which threads to re-verify → verified fixes get `reply` + `resolved`. This loop — fix, resubmit, re-anchor, resolve — is the core payoff of the revision model.
+2. **Stream.** Claude reviews file-by-file (existing two-pass methodology). Each verified finding becomes `create_issue` immediately; at the end Claude ranks them with `order_issues` — the user reads and replies while Claude is still reviewing.
+3. **Converse.** Claude interleaves reviewing with draining `wait_for_activity`; after the final pass it parks in the wait loop. User comments get answered; user-filed issues get investigated and answered; user notes steer the remaining review.
+4. **Fix.** The user asks Claude to fix an issue → Claude edits the code → `submit_revision` → the result's `outdated` list tells Claude which issues to re-verify → verified fixes get `resolve_issue` with a note saying what changed. This loop — fix, resubmit, re-anchor, resolve — is the core payoff of the revision model.
 5. **Close.** On `user_done` (or the user saying so in chat): resolve loose ends, `close_review` with a summary. State persists in `.codevolley/`; a later session resumes via `get_review`.
 
 ## 8. Explicitly out of scope (v1)
 
-- Threads on files outside the diff (whole-repo commentary).
+- Issues on files outside the diff (whole-repo commentary).
 - Multi-user / remote access, auth.
 - Git write operations (the server only reads; Claude edits code through its own tools).
 - Applying `suggestion` blocks from the UI (render-only in v1).

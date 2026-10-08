@@ -6,8 +6,12 @@ export type Actor = z.infer<typeof ActorSchema>;
 export const SeveritySchema = z.enum(["issue", "suggestion", "question", "nit", "praise"]);
 export type Severity = z.infer<typeof SeveritySchema>;
 
-export const ThreadStatusSchema = z.enum(["open", "resolved", "wontfix"]);
-export type ThreadStatus = z.infer<typeof ThreadStatusSchema>;
+export const IssueStatusSchema = z.enum(["open", "resolved", "wontfix"]);
+export type IssueStatus = z.infer<typeof IssueStatusSchema>;
+
+// The closed states — what a resolution records.
+export const ResolutionStatusSchema = z.enum(["resolved", "wontfix"]);
+export type ResolutionStatus = z.infer<typeof ResolutionStatusSchema>;
 
 export const ReviewStatusSchema = z.enum(["open", "closed"]);
 export type ReviewStatus = z.infer<typeof ReviewStatusSchema>;
@@ -27,12 +31,15 @@ export const NoteKindSchema = z.enum(["progress", "summary", "note"]);
 export type NoteKind = z.infer<typeof NoteKindSchema>;
 
 export const EventTypeSchema = z.enum([
-  "thread_created",
+  "issue_created",
   "comment_added",
   "comment_edited",
-  "thread_status_changed",
-  "thread_attention_cleared",
-  "thread_focused",
+  "issue_resolved",
+  "issue_reopened",
+  "resolution_edited",
+  "issues_ordered",
+  "issue_attention_cleared",
+  "issue_focused",
   "note_added",
   "revision_submitted",
   "user_done",
@@ -58,29 +65,57 @@ export const AnchorSchema = z.object({
 });
 export type Anchor = z.infer<typeof AnchorSchema>;
 
-export const ThreadSchema = z.object({
-  id: z.string(),
-  severity: SeveritySchema,
-  status: ThreadStatusSchema,
-  title: z.string(),
+// One place an issue points at. `anchor` is where it was filed and never
+// changes; `currentAnchor` follows the code across revisions (see reanchor.ts)
+// and keeps its last good revision when the code can't be found any more.
+export const LocationSchema = z.object({
   anchor: AnchorSchema,
   currentAnchor: AnchorSchema,
   anchorState: AnchorStateSchema,
-  suggestion: z.string().nullable(),
-  comments: z.array(CommentSchema),
-  // True when there's user input on this thread that Claude hasn't handled:
-  // set by user comments/creation, cleared when Claude replies or explicitly
-  // acknowledges. Independent of status (open/resolved/wontfix). Defaulted so
-  // reviews persisted before this field load cleanly.
-  awaitingClaude: z.boolean().default(false),
-  // True while Claude has declared this thread his current focus (via the
-  // focus_thread tool) — drives the UI's active "Claude is thinking…"
-  // indicator, vs the passive "Waiting for Claude…" of awaitingClaude.
-  // Cleared when Claude replies, closes, or acknowledges the thread, or
-  // focuses another one (see SINGLE_FOCUS in reviews-service).
-  claudeThinking: z.boolean().default(false),
 });
-export type Thread = z.infer<typeof ThreadSchema>;
+export type Location = z.infer<typeof LocationSchema>;
+
+// How an issue was closed: what was done (or why not), by whom, and in which
+// revision. Written so the outcome reads without the comments.
+export const ResolutionSchema = z.object({
+  status: ResolutionStatusSchema,
+  body: z.string(),
+  author: ActorSchema,
+  revision: z.number().int().positive(),
+  at: z.string(),
+});
+export type Resolution = z.infer<typeof ResolutionSchema>;
+
+export const IssueSchema = z.object({
+  id: z.string(),
+  severity: SeveritySchema,
+  status: IssueStatusSchema,
+  summary: z.string(),
+  // Markdown: what's wrong, why it matters, and the fix.
+  detail: z.string(),
+  author: ActorSchema,
+  createdAt: z.string(),
+  // Claude-set display order, lower first. null = unranked, which sorts after
+  // ranked issues in creation order.
+  priority: z.number().int().nullable(),
+  locations: z.array(LocationSchema).min(1),
+  suggestion: z.string().nullable(),
+  // Non-null exactly when status !== "open"; reopening clears it (the event
+  // log keeps the old one).
+  resolution: ResolutionSchema.nullable(),
+  comments: z.array(CommentSchema),
+  // True when there's user input on this issue that Claude hasn't handled:
+  // set by user comments/creation, cleared when Claude comments or explicitly
+  // acknowledges. Independent of status.
+  awaitingClaude: z.boolean(),
+  // True while Claude has declared this issue his current focus (via the
+  // focus_issue tool) — drives the UI's active "Claude is working" indicator,
+  // vs the passive "Waiting on Claude" of awaitingClaude. Cleared when Claude
+  // comments, resolves, or acknowledges the issue, or focuses another one
+  // (see SINGLE_FOCUS in reviews-service).
+  claudeThinking: z.boolean(),
+});
+export type Issue = z.infer<typeof IssueSchema>;
 
 export const NoteSchema = z.object({
   id: z.string(),
@@ -136,7 +171,7 @@ export const ReviewSchema = z.object({
   // captured from. Absent on reviews created before this was recorded.
   checkout: z.string().optional(),
   revisions: z.array(RevisionSchema),
-  threads: z.array(ThreadSchema),
+  issues: z.array(IssueSchema),
   notes: z.array(NoteSchema),
   lastSeq: z.number().int().nonnegative(),
 });

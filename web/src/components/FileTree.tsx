@@ -1,30 +1,33 @@
 import { type CSSProperties, Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import { FILE_STATUS_LETTER } from "../fileStatus.js";
-import { isResolvable } from "../threads.js";
+import { isOutdated, isResolvable, issueNumber, locationOnPath } from "../issues.js";
 import { buildFileTree, type TreeNode } from "../fileTree.js";
 import type { FileGroup } from "../sections.js";
-import type { Thread } from "../types.js";
+import type { Issue } from "../types.js";
 
 const INDENT_REM = 0.85;
 
 export function FileTree({
   groups,
-  threads,
+  issues,
   selectedPath,
   onSelect,
+  onOpenIssues,
   sectionFilter,
   onFilterSection,
 }: {
   groups: FileGroup[];
-  threads: Thread[];
+  issues: Issue[];
   selectedPath: string | null;
   onSelect: (path: string) => void;
+  // Badge click: show this file's issues in the issue list.
+  onOpenIssues: (path: string) => void;
   sectionFilter: string | null;
   onFilterSection: (name: string) => void;
 }) {
   const [collapsedSections, setCollapsedSections] = useState<Set<string>>(new Set());
   const [collapsedDirs, setCollapsedDirs] = useState<Set<string>>(new Set());
-  // Thread-badge hover tooltip. Fixed-position (viewport coords) because the
+  // Issue-badge hover tooltip. Fixed-position (viewport coords) because the
   // tree's own scroll container would clip an absolutely-positioned popover.
   const [tip, setTip] = useState<{ x: number; y: number; path: string } | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
@@ -50,16 +53,10 @@ export function FileTree({
     });
   }
 
-  function inFile(t: Thread, path: string): boolean {
-    return t.currentAnchor.path === path || t.anchor.path === path;
-  }
-  // The badge counts threads still asking for attention: open ones (plain
-  // comments like praise excluded — see isResolvable) plus outdated ones
-  // (deduped — an open thread can also be outdated).
-  function attentionThreads(path: string): Thread[] {
-    return threads.filter(
-      (t) => inFile(t, path) && ((t.status === "open" && isResolvable(t)) || t.anchorState === "outdated"),
-    );
+  // The badge counts open issues pointing into this file (praise excluded —
+  // see isResolvable).
+  function attentionIssues(path: string): Issue[] {
+    return issues.filter((i) => locationOnPath(i, path) && i.status === "open" && isResolvable(i));
   }
 
   // Indentation plus VS Code-style guide rails: one 1px line under each
@@ -94,8 +91,7 @@ export function FileTree({
         if (!isCollapsed) out.push(...renderNodes(node.children, depth + 1, groupKey));
       } else {
         const f = node.file;
-        const attention = attentionThreads(f.path);
-        const anyOpen = attention.some((t) => t.status === "open");
+        const attention = attentionIssues(f.path);
         out.push(
           <li
             key={`f:${f.path}`}
@@ -111,7 +107,13 @@ export function FileTree({
             </span>
             {attention.length > 0 && (
               <span
-                className={`thread-badge${anyOpen ? "" : " muted"}`}
+                className="issue-badge"
+                title="Show these issues"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setTip(null);
+                  onOpenIssues(f.path);
+                }}
                 onMouseEnter={(e) => {
                   const rect = e.currentTarget.getBoundingClientRect();
                   setTip({ x: rect.right + 8, y: rect.top + rect.height / 2, path: f.path });
@@ -131,22 +133,21 @@ export function FileTree({
     return out;
   }
 
-  // Hover detail for the combined badge: one row per counted thread (status
-  // dot + severity + title, outdated flagged), plus a muted tally of the
-  // file's closed threads that aren't counted.
+  // Hover detail for the badge: one row per open issue (number, severity,
+  // summary, outdated flagged), plus a muted tally of the file's closed ones.
   function renderTooltip() {
     if (!tip) return null;
-    const items = attentionThreads(tip.path);
+    const items = attentionIssues(tip.path);
     if (items.length === 0) return null;
-    const closed = threads.filter((t) => inFile(t, tip.path)).length - items.length;
+    const closed = issues.filter((i) => locationOnPath(i, tip.path) && i.status !== "open").length;
     return (
       <div className="tree-tooltip" style={{ left: tip.x, top: tip.y }}>
-        {items.map((t) => (
-          <div key={t.id} className="tree-tooltip-row">
-            <span className={`tip-dot tip-${t.status}`} />
-            <span className="tip-severity">{t.severity}</span>
-            <span className="tip-title">{t.title}</span>
-            {t.anchorState === "outdated" && <span className="outdated-tag">outdated</span>}
+        {items.map((i) => (
+          <div key={i.id} className="tree-tooltip-row">
+            <span className={`tip-dot tip-${i.severity}`} />
+            <span className="tip-number">#{issueNumber(i.id)}</span>
+            <span className="tip-title">{i.summary}</span>
+            {i.locations.every(isOutdated) && <span className="outdated-tag">outdated</span>}
           </div>
         ))}
         {closed > 0 && <div className="tree-tooltip-more">+ {closed} closed</div>}

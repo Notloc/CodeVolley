@@ -1,5 +1,16 @@
 import { z } from "zod";
-import { CommentSchema, EventSchema, NoteKindSchema, RevisionFileSchema, ReviewSchema, SeveritySchema, SideSchema, ThreadStatusSchema } from "./types.js";
+import {
+  CommentSchema,
+  EventSchema,
+  IssueStatusSchema,
+  NoteKindSchema,
+  ResolutionSchema,
+  ResolutionStatusSchema,
+  RevisionFileSchema,
+  ReviewSchema,
+  SeveritySchema,
+  SideSchema,
+} from "./types.js";
 
 // Request/response contracts for the adapter -> daemon internal HTTP API.
 // The MCP adapter proxies each tool call to these; keeping them as a shared
@@ -58,7 +69,8 @@ export type CreateReviewResponse = z.infer<typeof CreateReviewResponseSchema>;
 
 export const GetReviewRequestSchema = z.object({
   review: z.string().min(1),
-  status: z.array(ThreadStatusSchema).optional(),
+  status: z.array(IssueStatusSchema).optional(),
+  // Keeps issues with any location on this path.
   path: z.string().nullable().optional(),
 });
 export type GetReviewRequest = z.infer<typeof GetReviewRequestSchema>;
@@ -66,76 +78,114 @@ export type GetReviewRequest = z.infer<typeof GetReviewRequestSchema>;
 export const GetReviewResponseSchema = ReviewSchema;
 export type GetReviewResponse = z.infer<typeof GetReviewResponseSchema>;
 
-export const CreateThreadRequestSchema = z.object({
-  review: z.string().min(1),
+export const LocationInputSchema = z.object({
   path: z.string().min(1),
   line: z.number().int().positive(),
   end_line: z.number().int().positive().nullable().optional(),
   side: SideSchema.optional(),
-  severity: SeveritySchema,
-  title: z.string().min(1),
-  body: z.string(),
-  suggestion: z.string().nullable().optional(),
 });
-export type CreateThreadRequest = z.infer<typeof CreateThreadRequestSchema>;
+export type LocationInput = z.infer<typeof LocationInputSchema>;
 
-export const CreateThreadResponseSchema = z.object({ thread: z.string() });
-export type CreateThreadResponse = z.infer<typeof CreateThreadResponseSchema>;
-
-export const ReplyRequestSchema = z.object({
+export const CreateIssueRequestSchema = z.object({
   review: z.string().min(1),
-  thread: z.string().min(1),
-  body: z.string(),
-  status: ThreadStatusSchema.optional(),
+  severity: SeveritySchema,
+  summary: z.string().min(1),
+  detail: z.string(),
+  locations: z.array(LocationInputSchema).min(1),
+  suggestion: z.string().nullable().optional(),
+  priority: z.number().int().nullable().optional(),
 });
-export type ReplyRequest = z.infer<typeof ReplyRequestSchema>;
+export type CreateIssueRequest = z.infer<typeof CreateIssueRequestSchema>;
 
-export const ReplyResponseSchema = z.object({ thread: z.string(), status: ThreadStatusSchema });
-export type ReplyResponse = z.infer<typeof ReplyResponseSchema>;
+export const CreateIssueResponseSchema = z.object({ issue: z.string() });
+export type CreateIssueResponse = z.infer<typeof CreateIssueResponseSchema>;
+
+export const AddCommentRequestSchema = z.object({
+  review: z.string().min(1),
+  issue: z.string().min(1),
+  body: z.string().min(1),
+});
+export type AddCommentRequest = z.infer<typeof AddCommentRequestSchema>;
+
+export const AddCommentResponseSchema = z.object({ issue: z.string(), comment: z.string() });
+export type AddCommentResponse = z.infer<typeof AddCommentResponseSchema>;
 
 export const EditCommentRequestSchema = z.object({
   review: z.string().min(1),
-  thread: z.string().min(1),
+  issue: z.string().min(1),
   comment: z.string().min(1),
   body: z.string(),
 });
 export type EditCommentRequest = z.infer<typeof EditCommentRequestSchema>;
 
-export const EditCommentResponseSchema = z.object({ thread: z.string(), comments: z.array(CommentSchema) });
+export const EditCommentResponseSchema = z.object({ issue: z.string(), comments: z.array(CommentSchema) });
 export type EditCommentResponse = z.infer<typeof EditCommentResponseSchema>;
 
-export const SetStatusRequestSchema = z.object({
+export const ResolveIssueRequestSchema = z.object({
   review: z.string().min(1),
-  thread: z.string().min(1),
-  status: ThreadStatusSchema,
+  issue: z.string().min(1),
+  status: ResolutionStatusSchema,
+  // What was done, or why it won't be — required so every closed issue
+  // explains itself.
+  resolution: z.string().min(1),
 });
-export type SetStatusRequest = z.infer<typeof SetStatusRequestSchema>;
+export type ResolveIssueRequest = z.infer<typeof ResolveIssueRequestSchema>;
 
-export const SetStatusResponseSchema = z.object({ thread: z.string(), status: ThreadStatusSchema });
-export type SetStatusResponse = z.infer<typeof SetStatusResponseSchema>;
+export const ResolveIssueResponseSchema = z.object({ issue: z.string(), resolution: ResolutionSchema });
+export type ResolveIssueResponse = z.infer<typeof ResolveIssueResponseSchema>;
 
-export const AcknowledgeThreadRequestSchema = z.object({
+export const ReopenIssueRequestSchema = z.object({
   review: z.string().min(1),
-  thread: z.string().min(1),
+  issue: z.string().min(1),
 });
-export type AcknowledgeThreadRequest = z.infer<typeof AcknowledgeThreadRequestSchema>;
+export type ReopenIssueRequest = z.infer<typeof ReopenIssueRequestSchema>;
 
-export const AcknowledgeThreadResponseSchema = z.object({ thread: z.string(), awaitingClaude: z.boolean() });
-export type AcknowledgeThreadResponse = z.infer<typeof AcknowledgeThreadResponseSchema>;
+export const ReopenIssueResponseSchema = z.object({ issue: z.string(), status: z.literal("open") });
+export type ReopenIssueResponse = z.infer<typeof ReopenIssueResponseSchema>;
 
-export const FocusThreadRequestSchema = z.object({
+export const EditResolutionRequestSchema = z.object({
   review: z.string().min(1),
-  thread: z.string().min(1),
+  issue: z.string().min(1),
+  body: z.string().min(1),
 });
-export type FocusThreadRequest = z.infer<typeof FocusThreadRequestSchema>;
+export type EditResolutionRequest = z.infer<typeof EditResolutionRequestSchema>;
 
-export const FocusThreadResponseSchema = z.object({
-  thread: z.string(),
+export const EditResolutionResponseSchema = ResolveIssueResponseSchema;
+export type EditResolutionResponse = ResolveIssueResponse;
+
+export const OrderIssuesRequestSchema = z.object({
+  review: z.string().min(1),
+  // Issue ids, most important first. Unlisted issues keep their relative
+  // order and follow the listed ones.
+  issues: z.array(z.string().min(1)).min(1),
+});
+export type OrderIssuesRequest = z.infer<typeof OrderIssuesRequestSchema>;
+
+export const OrderIssuesResponseSchema = z.object({ order: z.array(z.string()) });
+export type OrderIssuesResponse = z.infer<typeof OrderIssuesResponseSchema>;
+
+export const AcknowledgeIssueRequestSchema = z.object({
+  review: z.string().min(1),
+  issue: z.string().min(1),
+});
+export type AcknowledgeIssueRequest = z.infer<typeof AcknowledgeIssueRequestSchema>;
+
+export const AcknowledgeIssueResponseSchema = z.object({ issue: z.string(), awaitingClaude: z.boolean() });
+export type AcknowledgeIssueResponse = z.infer<typeof AcknowledgeIssueResponseSchema>;
+
+export const FocusIssueRequestSchema = z.object({
+  review: z.string().min(1),
+  issue: z.string().min(1),
+});
+export type FocusIssueRequest = z.infer<typeof FocusIssueRequestSchema>;
+
+export const FocusIssueResponseSchema = z.object({
+  issue: z.string(),
   claudeThinking: z.boolean(),
-  // Threads that lost focus because of this call (single-focus mode).
+  // Issues that lost focus because of this call (single-focus mode).
   unfocused: z.array(z.string()),
 });
-export type FocusThreadResponse = z.infer<typeof FocusThreadResponseSchema>;
+export type FocusIssueResponse = z.infer<typeof FocusIssueResponseSchema>;
 
 export const PostNoteRequestSchema = z.object({
   review: z.string().min(1),
@@ -221,7 +271,9 @@ export type SubmitRevisionRequest = z.infer<typeof SubmitRevisionRequestSchema>;
 export const SubmitRevisionResponseSchema = z.object({
   revision: z.number().int().positive(),
   files: z.array(RevisionFileSchema),
-  reanchored: z.array(z.object({ thread: z.string(), line: z.number().int().positive() })),
+  reanchored: z.array(z.object({ issue: z.string(), path: z.string(), line: z.number().int().positive() })),
+  // Issues whose every location went outdated on this submission — the
+  // caller's work queue.
   outdated: z.array(z.string()),
 });
 export type SubmitRevisionResponse = z.infer<typeof SubmitRevisionResponseSchema>;

@@ -1,28 +1,30 @@
 import { checkoutName } from "./checkout.js";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "./api.js";
+import { DiffDrawer } from "./components/DiffDrawer.js";
 import { DiffFile } from "./components/DiffFile.js";
 import { FileTree } from "./components/FileTree.js";
+import { IssueList } from "./components/IssueList.js";
 import { LazyMount } from "./components/LazyMount.js";
-import { ThreadRefContext, type ThreadRefHandler } from "./components/Markdown.js";
-import { OutdatedThreadsModal } from "./components/OutdatedThreadsModal.js";
-import { OverviewTab } from "./components/OverviewTab.js";
+import { IssueRefContext, type IssueRefHandler } from "./components/Markdown.js";
+import { type DraftLocation, NewIssueForm } from "./components/NewIssueForm.js";
 import { ReviewActions } from "./components/ReviewActions.js";
 import { ReviewPicker } from "./components/ReviewPicker.js";
+import { EDITORS, type Editor, setEditor, useEditor } from "./editor.js";
 import { FILE_STATUS_LETTER } from "./fileStatus.js";
-import { isResolvable } from "./threads.js";
+import { isResolvable } from "./issues.js";
 import { orderedFiles } from "./fileTree.js";
 import { groupFiles, type Section } from "./sections.js";
-import type { Review, RevisionFile, Thread } from "./types.js";
+import { toggleTheme } from "./theme.js";
+import type { Review, RevisionFile, Side } from "./types.js";
 
 function reviewIdFromPath(): string | null {
   const match = window.location.pathname.match(/^\/review\/([^/]+)/);
   return match ? decodeURIComponent(match[1]) : null;
 }
 
-// Dark app bar so the off-white "Volley" and the colourful ball read cleanly
-// regardless of the page's light/dark theme.
-function TopBar() {
+function TopBar({ review }: { review?: boolean }) {
+  const editor = useEditor();
   return (
     <div className="app-bar">
       <a className="brand" href="/">
@@ -30,8 +32,25 @@ function TopBar() {
           <span className="brand-code">Code</span>
           <span className="brand-volley">Volley</span>
         </span>
-        <img className="brand-ball" src="/code-volley-icon.svg" alt="" width="48" height="48" />
+        <img className="brand-ball" src="/code-volley-icon.svg" alt="" width="40" height="40" />
       </a>
+      {review && (
+        <a className="crumb" href="/">
+          All reviews
+        </a>
+      )}
+      <div className="top-right">
+        <select className="ghost" value={editor} onChange={(e) => setEditor(e.target.value as Editor)} aria-label="Open files in">
+          {EDITORS.map((e) => (
+            <option key={e.value} value={e.value}>
+              Open in {e.label}
+            </option>
+          ))}
+        </select>
+        <button className="ghost" onClick={toggleTheme} aria-label="Toggle light and dark theme">
+          Theme
+        </button>
+      </div>
     </div>
   );
 }
@@ -44,26 +63,14 @@ function FileSection({
   reviewId,
   revisionNumber,
   file,
-  threads,
-  claudeWorking,
-  onChanged,
+  onLineClick,
 }: {
   reviewId: string;
   revisionNumber: number;
   file: RevisionFile;
-  threads: Thread[];
-  claudeWorking: boolean;
-  // Change signature for this file's threads — not read here, but compared by
-  // the memo wrapper below so unaffected files skip re-rendering entirely.
-  threadsSig: string;
-  onChanged: () => void;
+  onLineClick: (path: string, side: Side, line: number) => void;
 }) {
   const [collapsed, setCollapsed] = useState(false);
-  const [showOutdated, setShowOutdated] = useState(false);
-
-  // Threads that can't be placed inline against the current revision (outdated
-  // or anchored to an earlier revision) — surfaced via a header badge + modal.
-  const outdated = threads.filter((t) => !(t.anchorState === "current" && t.currentAnchor.revision === revisionNumber));
 
   return (
     <section id={fileAnchorId(file.path)} className={`file-section${collapsed ? " collapsed" : ""}`}>
@@ -71,38 +78,14 @@ function FileSection({
         <span className="collapse-caret">{collapsed ? "▸" : "▾"}</span>
         <span className={`status-letter letter-${file.status}`} title={file.status}>{FILE_STATUS_LETTER[file.status]}</span>
         <span className="file-section-path">{file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}</span>
-        {outdated.length > 0 && (
-          <button
-            className="outdated-badge"
-            title="Show outdated threads"
-            onClick={(e) => {
-              e.stopPropagation();
-              setShowOutdated(true);
-            }}
-          >
-            {outdated.length} outdated
-          </button>
-        )}
       </div>
-      {showOutdated && (
-        <OutdatedThreadsModal
-          reviewId={reviewId}
-          path={file.path}
-          threads={outdated}
-          claudeWorking={claudeWorking}
-          onChanged={onChanged}
-          onClose={() => setShowOutdated(false)}
-        />
-      )}
       {!collapsed && (
         <LazyMount minHeight={120}>
           <DiffFile
             reviewId={reviewId}
             revisionNumber={revisionNumber}
             file={file}
-            threads={threads}
-            claudeWorking={claudeWorking}
-            onChanged={onChanged}
+            onLineClick={(side, line) => onLineClick(file.path, side, line)}
           />
         </LazyMount>
       )}
@@ -110,43 +93,43 @@ function FileSection({
   );
 }
 
-// Every review refresh produces fresh object identities for all files and
-// threads, so plain memo would never skip. Compare by value instead: a file
-// section only re-renders when the revision, the file itself, or its own
-// threads (via threadsSig) actually changed — a comment on file A no longer
-// re-renders (and re-diffs) files B through Z.
+// Every review refresh produces fresh object identities for all files, so
+// plain memo would never skip. Compare by value instead: a file section only
+// re-renders (and re-diffs) when the revision or the file itself changed.
 const MemoFileSection = memo(
   FileSection,
   (prev, next) =>
     prev.reviewId === next.reviewId &&
     prev.revisionNumber === next.revisionNumber &&
-    prev.claudeWorking === next.claudeWorking &&
-    prev.onChanged === next.onChanged &&
+    prev.onLineClick === next.onLineClick &&
     prev.file.path === next.file.path &&
     prev.file.status === next.file.status &&
     prev.file.oldPath === next.file.oldPath &&
-    prev.file.contentHash === next.file.contentHash &&
-    prev.threadsSig === next.threadsSig,
+    prev.file.contentHash === next.file.contentHash,
 );
 
-type Tab = "overview" | "details";
+type Tab = "issues" | "files";
 
 function ReviewView({ id }: { id: string }) {
   const [review, setReview] = useState<Review | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
-  // Overview (thread feed) is the landing tab; Details is the full diff.
-  // Both stay mounted (hidden via CSS) so drafts, expanded gaps, and fetched
-  // diffs survive tab flips — only the window scroll needs saving per tab.
-  const [tab, setTab] = useState<Tab>("overview");
-  const tabScroll = useRef<Record<Tab, number>>({ overview: 0, details: 0 });
-  // Overview in-feed focus target (card scroll + expand + flash) — lives here
-  // rather than in OverviewTab so thread refs in comment text can drive it.
-  const [overviewFocus, setOverviewFocus] = useState<{ id: string; nonce: number }>({ id: "", nonce: 0 });
+  // Issues is the landing tab; Files is the full diff. Both stay mounted
+  // (hidden via CSS) so drafts and fetched diffs survive tab flips — only the
+  // window scroll needs saving per tab.
+  const [tab, setTab] = useState<Tab>("issues");
+  const tabScroll = useRef<Record<Tab, number>>({ issues: 0, files: 0 });
+  const [focus, setFocus] = useState<{ id: string; nonce: number }>({ id: "", nonce: 0 });
+  const [drawer, setDrawer] = useState<{ issueId: string; location: number } | null>(null);
+  // null = no "New issue" form; otherwise its locations so far.
+  const [draft, setDraft] = useState<DraftLocation[] | null>(null);
+  const [pathFilter, setPathFilter] = useState<string | null>(null);
   const [listening, setListening] = useState<boolean | null>(null);
   const [online, setOnline] = useState(false);
   const [sections, setSections] = useState<Section[]>([]);
+  const [repoRoot, setRepoRoot] = useState<string | null>(null);
   const [sectionFilter, setSectionFilter] = useState<string | null>(null);
+  const editor = useEditor();
 
   const refresh = useCallback(() => {
     api.getReview(id).then(setReview).catch((err) => setError(String(err.message ?? err)));
@@ -154,23 +137,29 @@ function ReviewView({ id }: { id: string }) {
 
   useEffect(refresh, [refresh]);
 
-  // Per-workspace file-tree sections (config.json). Fetched once; empty until
-  // configured, in which case the tree/stack render flat as before.
+  // Per-workspace file-tree sections (config.json), plus the repository root
+  // for editor links on reviews that predate recording their checkout.
   useEffect(() => {
-    api.getConfig().then((c) => setSections(c.sections)).catch(() => setSections([]));
+    api
+      .getConfig()
+      .then((c) => {
+        setSections(c.sections);
+        setRepoRoot(c.repoRoot ?? null);
+      })
+      .catch(() => setSections([]));
   }, []);
 
-  // Live updates (§5 "Liveness"): any event on this review means our local
-  // snapshot is stale — a full refetch is simple and correct, and get_review
-  // is cheap enough that patching state incrementally isn't worth the risk
-  // of drifting out of sync with the server's re-anchoring logic.
+  // Live updates: any event on this review means our snapshot is stale — a
+  // full refetch is simple and correct, and get_review is cheap enough that
+  // patching state incrementally isn't worth the risk of drifting out of sync
+  // with the server's re-anchoring logic.
   useEffect(() => {
     if (!review) return;
     return api.subscribeToReviewStream(id, review.lastSeq, () => refresh());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, review !== null]);
 
-  // Presence (§5) isn't pushed over SSE — poll it while the review is open.
+  // Presence isn't pushed over SSE — poll it while the review is open.
   useEffect(() => {
     if (!review || review.status !== "open") {
       setListening(null);
@@ -190,9 +179,9 @@ function ReviewView({ id }: { id: string }) {
   // Scroll-spy: highlight whichever file is front-and-center in the viewport.
   // Every file's `.file-section` wrapper is always in the DOM (even lazy ones),
   // so we pick the section whose top is closest above a reference line. Only
-  // meaningful while the Details tab is showing (hidden sections measure 0,0).
+  // meaningful while the Files tab is showing (hidden sections measure 0,0).
   useEffect(() => {
-    if (tab !== "details") return;
+    if (tab !== "files") return;
     let raf = 0;
     const compute = () => {
       raf = 0;
@@ -222,37 +211,60 @@ function ReviewView({ id }: { id: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, review !== null, tab]);
 
-  // Stable handler for t-x thread references in comment text: the context
-  // value's identity never changes (a changing value would re-render every
-  // Markdown consumer and defeat MemoFileSection); behaviour reads the
-  // latest review/tab through this ref, reassigned each render below.
-  const threadRefImpl = useRef<ThreadRefHandler>({ open: () => {}, titleFor: () => undefined });
-  const threadRefHandler = useMemo<ThreadRefHandler>(
-    () => ({
-      open: (id) => threadRefImpl.current.open(id),
-      titleFor: (id) => threadRefImpl.current.titleFor(id),
-    }),
+  const switchTab = useCallback(
+    (next: Tab) => {
+      setTab((cur) => {
+        if (cur === next) return cur;
+        tabScroll.current[cur] = window.scrollY;
+        requestAnimationFrame(() => window.scrollTo(0, tabScroll.current[next]));
+        return next;
+      });
+    },
     [],
   );
 
-  // Per-file thread lists plus a change signature, computed once per fetch.
-  // The signature feeds MemoFileSection's comparator so only files whose
-  // threads actually changed re-render on a refresh.
-  const fileThreads = useMemo(() => {
-    const map = new Map<string, { threads: Thread[]; sig: string }>();
-    if (!review) return map;
-    const revision = review.revisions[review.revisions.length - 1];
-    for (const f of revision.files) {
-      const threads = review.threads.filter((t) => t.anchor.path === f.path || t.currentAnchor.path === f.path);
-      map.set(f.path, { threads, sig: JSON.stringify(threads) });
-    }
-    return map;
-  }, [review]);
+  const focusIssue = useCallback(
+    (issueId: string) => {
+      switchTab("issues");
+      setFocus((f) => ({ id: issueId, nonce: f.nonce + 1 }));
+    },
+    [switchTab],
+  );
+
+  // Clicking a line number (Files tab or drawer) starts — or adds to — a new
+  // issue at that line, shown at the top of the issue list.
+  const addDraftLocation = useCallback(
+    (path: string, side: Side, line: number) => {
+      setDraft((prev) => [...(prev ?? []), { path, side, line }]);
+      switchTab("issues");
+      requestAnimationFrame(() => document.querySelector(".new-issue")?.scrollIntoView({ behavior: "smooth", block: "center" }));
+    },
+    [switchTab],
+  );
+
+  const closeDrawer = useCallback(() => setDrawer(null), []);
+
+  // Stable handler for issue references in Markdown: the context value's
+  // identity never changes (a changing value would re-render every Markdown
+  // consumer); behaviour reads the latest review through this ref.
+  const issueRefImpl = useRef<IssueRefHandler>({ open: () => {}, summaryFor: () => undefined });
+  const issueRefHandler = useMemo<IssueRefHandler>(
+    () => ({
+      open: (issueId) => issueRefImpl.current.open(issueId),
+      summaryFor: (issueId) => issueRefImpl.current.summaryFor(issueId),
+    }),
+    [],
+  );
 
   if (error) return <div className="error">Failed to load review: {error}</div>;
   if (!review) return <div className="loading">Loading review…</div>;
 
   const revision = review.revisions[review.revisions.length - 1];
+
+  issueRefImpl.current = {
+    open: focusIssue,
+    summaryFor: (issueId) => review.issues.find((i) => i.id === issueId)?.summary,
+  };
 
   // Group files into workspace sections (flat single group when unconfigured).
   // The stack renders in the same grouped order so it matches the tree.
@@ -262,27 +274,21 @@ function ReviewView({ id }: { id: string }) {
   const toggleSectionFilter = (name: string) => setSectionFilter((prev) => (prev === name ? null : name));
 
   // Claude is actively working this review (online session, not parked in a
-  // wait) — drives the "replying…" spinner on threads awaiting a reply.
+  // wait) — drives the "Claude is working" indicator on his focused issue.
   const claudeWorking = review.status === "open" && online && listening === false;
-
-  const switchTab = (next: Tab) => {
-    if (next === tab) return;
-    tabScroll.current[tab] = window.scrollY;
-    setTab(next);
-    requestAnimationFrame(() => window.scrollTo(0, tabScroll.current[next]));
-  };
+  const root = review.checkout ?? repoRoot;
 
   const scrollToFile = (path: string) => {
     setSelectedPath(path);
     // Lazily-mounting file sections grow from their placeholder height as we
     // scroll past them, shifting the target — so a single smooth scroll lands
     // short. Re-snap to the target until its position stops moving.
-    const id = fileAnchorId(path);
+    const anchorId = fileAnchorId(path);
     let lastTop = NaN;
     let stable = 0;
     const startedAt = Date.now();
     const settle = () => {
-      const el = document.getElementById(id);
+      const el = document.getElementById(anchorId);
       if (!el) return;
       const top = Math.round(el.getBoundingClientRect().top);
       if (Math.abs(top) > 2) el.scrollIntoView({ block: "start" });
@@ -293,161 +299,135 @@ function ReviewView({ id }: { id: string }) {
     settle();
   };
 
-  // From an Overview card: land on the thread's inline row in Details. The
-  // row only exists once its file lazily mounts, so until then we snap to the
-  // file section (which triggers the mount) and keep retrying — same settle
-  // approach as scrollToFile. Outdated threads have no inline row and end at
-  // their file's header (where the outdated badge lives).
-  const jumpToThread = (t: Thread) => {
-    const path = t.currentAnchor.path;
-    switchTab("details");
-    setSelectedPath(path);
-    let lastTop = NaN;
-    let stable = 0;
-    const startedAt = Date.now();
-    const settle = () => {
-      const threadEl = document.getElementById(`thread-${t.id}`);
-      const el = threadEl ?? document.getElementById(fileAnchorId(path));
-      if (el) {
-        const target = threadEl ? Math.round(window.innerHeight * 0.3) : 8;
-        const top = Math.round(el.getBoundingClientRect().top);
-        if (Math.abs(top - target) > 2) window.scrollBy(0, top - target);
-        stable = top === lastTop ? stable + 1 : 0;
-        lastTop = top;
-      }
-      if (stable < 3 && Date.now() - startedAt < 2500) setTimeout(settle, 60);
-    };
-    requestAnimationFrame(settle);
-  };
-
-  // Overview counterpart of jumpToThread: settle-scroll to the thread's card
-  // wrapper (always mounted), then the card expands and flashes via its
-  // focusNonce prop. Cards above grow from lazy placeholders mid-scroll,
-  // hence the same re-snap loop.
-  const focusInOverview = (threadId: string) => {
-    setOverviewFocus((f) => ({ id: threadId, nonce: f.nonce + 1 }));
-    let lastTop = NaN;
-    let stable = 0;
-    const startedAt = Date.now();
-    const settle = () => {
-      const el = document.getElementById(`card-${threadId}`);
-      if (el) {
-        const target = Math.round(window.innerHeight * 0.25);
-        const top = Math.round(el.getBoundingClientRect().top);
-        if (Math.abs(top - target) > 2) window.scrollBy(0, top - target);
-        stable = top === lastTop ? stable + 1 : 0;
-        lastTop = top;
-      }
-      if (stable < 3 && Date.now() - startedAt < 2500) setTimeout(settle, 60);
-    };
-    settle();
-  };
-
-  threadRefImpl.current = {
-    open: (threadId) => {
-      const t = review.threads.find((x) => x.id === threadId);
-      if (!t) return;
-      if (tab === "overview") focusInOverview(threadId);
-      else jumpToThread(t);
-    },
-    titleFor: (threadId) => review.threads.find((x) => x.id === threadId)?.title,
-  };
-
-  // Plain comments (praise) aren't open work — see isResolvable.
-  const openThreadCount = review.threads.filter((t) => t.status === "open" && isResolvable(t)).length;
+  // Praise isn't open work — see isResolvable.
+  const openCount = review.issues.filter((i) => i.status === "open" && isResolvable(i)).length;
+  const drawerIssue = drawer ? (review.issues.find((i) => i.id === drawer.issueId) ?? null) : null;
 
   return (
-    <ThreadRefContext.Provider value={threadRefHandler}>
-      <TopBar />
-      <div className="review">
-      <a className="back-link" href="/">
-        ← All reviews
-      </a>
-      <header>
-        <h1>{review.title}</h1>
-        <span className={`status status-${review.status}`}>{review.status}</span>
-        {review.checkout && (
-          <span className="checkout-label" title={review.checkout}>
-            {checkoutName(review.checkout)}
-          </span>
-        )}
-      </header>
-      <p className="meta">
-        Revision {revision.number} · {revision.base.slice(0, 7)} → {revision.head === "WORKTREE" ? "worktree" : revision.head.slice(0, 7)}
-      </p>
+    <IssueRefContext.Provider value={issueRefHandler}>
+      <TopBar review />
+      <div className={`review${drawerIssue ? " drawer-open" : ""}`}>
+        <div className="review-head">
+          <header>
+            <h1>{review.title}</h1>
+            <span className={`status status-${review.status}`}>{review.status}</span>
+          </header>
+          <p className="sub-meta">
+            Revision {revision.number} of{" "}
+            <span className="mono">
+              {revision.base.slice(0, 7)}…{revision.head === "WORKTREE" ? "worktree" : revision.head.slice(0, 7)}
+            </span>
+            {review.checkout && (
+              <>
+                , captured from{" "}
+                <span className="mono" title={review.checkout}>
+                  {checkoutName(review.checkout)}
+                </span>
+              </>
+            )}
+          </p>
 
-      <ReviewActions reviewId={id} status={review.status} notes={review.notes} listening={listening} onChanged={refresh} />
+          <ReviewActions reviewId={id} status={review.status} notes={review.notes} listening={listening} onChanged={refresh} />
 
-      <div className="review-tabs">
-        <button className={`review-tab${tab === "overview" ? " active" : ""}`} onClick={() => switchTab("overview")}>
-          Overview
-          {openThreadCount > 0 && <span className="tab-count">{openThreadCount}</span>}
-        </button>
-        <button className={`review-tab${tab === "details" ? " active" : ""}`} onClick={() => switchTab("details")}>
-          Details
-        </button>
-      </div>
+          {review.status === "closed" && (
+            <div className="closed-banner">
+              Review closed. {[...review.notes].reverse().find((n) => n.kind === "summary")?.body}
+            </div>
+          )}
 
-      <div className={tab === "overview" ? undefined : "tab-hidden"}>
-        <OverviewTab
-          reviewId={id}
-          revisionNumber={revision.number}
-          lastSeq={review.lastSeq}
-          threads={review.threads}
-          claudeWorking={claudeWorking}
-          active={tab === "overview"}
-          focus={overviewFocus}
-          onFocusThread={focusInOverview}
-          onChanged={refresh}
-          onJumpToThread={jumpToThread}
-        />
-      </div>
+          <div className="review-tabs">
+            <button className={`review-tab${tab === "issues" ? " active" : ""}`} onClick={() => switchTab("issues")}>
+              Issues
+              {openCount > 0 && <span className="tab-count">{openCount}</span>}
+            </button>
+            <button className={`review-tab${tab === "files" ? " active" : ""}`} onClick={() => switchTab("files")}>
+              Files
+              <span className="tab-count">{revision.files.length}</span>
+            </button>
+          </div>
+        </div>
 
-      <div className={`review-body${tab === "details" ? "" : " tab-hidden"}`}>
-        <FileTree
-          groups={groups}
-          threads={review.threads}
-          selectedPath={selectedPath}
-          onSelect={scrollToFile}
-          sectionFilter={sectionFilter}
-          onFilterSection={toggleSectionFilter}
-        />
-        {revision.files.length === 0 ? (
-          <div className="empty">No files changed.</div>
-        ) : (
-          <div className="diff-stack">
-            {stackGroups.map((group) => (
-              <div key={group.name ?? "__all"} className="stack-group">
-                {group.name && <div className="stack-section">{group.name}</div>}
-                {orderedFiles(group.files).map((f) => {
-                  const ft = fileThreads.get(f.path) ?? { threads: [], sig: "[]" };
-                  return (
+        <div className={`issues-page${tab === "issues" ? "" : " tab-hidden"}`}>
+          {draft && (
+            <NewIssueForm
+              reviewId={id}
+              files={revision.files.filter((f) => f.status !== "binary")}
+              locations={draft}
+              onLocationsChange={setDraft}
+              onClose={() => setDraft(null)}
+              onCreated={(issueId) => {
+                setDraft(null);
+                refresh();
+                setTimeout(() => focusIssue(issueId), 300);
+              }}
+            />
+          )}
+          <IssueList
+            reviewId={id}
+            issues={review.issues}
+            root={root}
+            editor={editor}
+            claudeWorking={claudeWorking}
+            active={tab === "issues"}
+            focus={focus}
+            pathFilter={pathFilter}
+            diffing={drawer?.issueId ?? null}
+            newIssueOpen={draft !== null}
+            onClearPathFilter={() => setPathFilter(null)}
+            onNewIssue={() => setDraft([])}
+            onOpenDiff={(issueId, location) => setDrawer({ issueId, location })}
+            onCloseDiff={closeDrawer}
+            onChanged={refresh}
+          />
+        </div>
+
+        <div className={`review-body${tab === "files" ? "" : " tab-hidden"}`}>
+          <FileTree
+            groups={groups}
+            issues={review.issues}
+            selectedPath={selectedPath}
+            onSelect={scrollToFile}
+            onOpenIssues={(path) => {
+              setPathFilter(path);
+              switchTab("issues");
+            }}
+            sectionFilter={sectionFilter}
+            onFilterSection={toggleSectionFilter}
+          />
+          {revision.files.length === 0 ? (
+            <div className="empty">No files changed.</div>
+          ) : (
+            <div className="diff-stack">
+              {stackGroups.map((group) => (
+                <div key={group.name ?? "__all"} className="stack-group">
+                  {group.name && <div className="stack-section">{group.name}</div>}
+                  {orderedFiles(group.files).map((f) => (
                     <MemoFileSection
                       key={f.path}
                       reviewId={id}
                       revisionNumber={revision.number}
                       file={f}
-                      threads={ft.threads}
-                      threadsSig={ft.sig}
-                      claudeWorking={claudeWorking}
-                      onChanged={refresh}
+                      onLineClick={addDraftLocation}
                     />
-                  );
-                })}
-              </div>
-            ))}
-          </div>
-        )}
+                  ))}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
 
-      {review.status === "closed" && (
-        <div className="closed-banner">
-          Review closed.{" "}
-          {[...review.notes].reverse().find((n) => n.kind === "summary")?.body}
-        </div>
-      )}
-      </div>
-    </ThreadRefContext.Provider>
+      <DiffDrawer
+        review={review}
+        issue={drawerIssue}
+        locationIndex={drawer?.location ?? 0}
+        root={root}
+        editor={editor}
+        onSelectLocation={(location) => drawer && setDrawer({ ...drawer, location })}
+        onLineClick={addDraftLocation}
+        onClose={closeDrawer}
+      />
+    </IssueRefContext.Provider>
   );
 }
 

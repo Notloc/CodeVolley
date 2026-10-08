@@ -4,18 +4,21 @@ import { fileURLToPath } from "node:url";
 import { type Context, Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import {
-  AcknowledgeThreadRequestSchema,
+  AcknowledgeIssueRequestSchema,
+  AddCommentRequestSchema,
   CloseReviewRequestSchema,
+  CreateIssueRequestSchema,
   CreateReviewRequestSchema,
-  CreateThreadRequestSchema,
   EditCommentRequestSchema,
-  FocusThreadRequestSchema,
+  EditResolutionRequestSchema,
+  FocusIssueRequestSchema,
   GetFileContentRequestSchema,
   GetReviewRequestSchema,
+  OrderIssuesRequestSchema,
   PostNoteRequestSchema,
+  ReopenIssueRequestSchema,
   ReopenReviewRequestSchema,
-  ReplyRequestSchema,
-  SetStatusRequestSchema,
+  ResolveIssueRequestSchema,
   SubmitRevisionRequestSchema,
   WaitForActivityRequestSchema,
 } from "../shared/internal-api.js";
@@ -23,23 +26,26 @@ import type { Actor } from "../shared/types.js";
 import { NotFoundError, ReviewClosedError, ValidationError } from "./errors.js";
 import { GitError } from "./git.js";
 import {
-  acknowledgeThread,
+  acknowledgeIssue,
+  addComment,
   closeReview,
+  createIssue,
   createReview,
-  createThread,
   editComment,
-  focusThread,
+  editResolution,
+  focusIssue,
   getFileContent,
   getPresence,
   getReview,
   getReviewEvents,
   listReviews,
   markUserDone,
+  orderIssues,
   postNote,
+  reopenIssue,
   reopenReview,
-  reply,
   resolveAndReadReview,
-  setStatus,
+  resolveIssue,
   submitRevision,
   waitForActivity,
 } from "./reviews-service.js";
@@ -60,6 +66,8 @@ const MIME_TYPES: Record<string, string> = {
   ".js": "text/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".svg": "image/svg+xml",
+  ".woff2": "font/woff2",
+  ".woff": "font/woff",
   ".json": "application/json; charset=utf-8",
   ".ico": "image/x-icon",
 };
@@ -104,59 +112,85 @@ async function handled<T>(c: Context, fn: () => Promise<T>, successStatus: 200 |
 // shapes under /api (actor "user"). Actor is a closure argument, never
 // client-supplied, so neither caller can spoof the other's identity.
 function registerReviewWriteRoutes(app: Hono, storeDir: string, prefix: string, actor: Actor): void {
-  app.post(`${prefix}/reviews/:idOrTitle/threads`, async (c) => {
-    const parsed = CreateThreadRequestSchema.safeParse({ ...(await c.req.json()), review: c.req.param("idOrTitle") });
+  app.post(`${prefix}/reviews/:idOrTitle/issues`, async (c) => {
+    const parsed = CreateIssueRequestSchema.safeParse({ ...(await c.req.json()), review: c.req.param("idOrTitle") });
     if (!parsed.success) return c.json({ error: parsed.error.message }, 400);
-    return handled(c, () => createThread(storeDir, parsed.data, actor), 201);
+    return handled(c, () => createIssue(storeDir, parsed.data, actor), 201);
   });
 
-  app.post(`${prefix}/reviews/:idOrTitle/threads/:threadId/replies`, async (c) => {
-    const parsed = ReplyRequestSchema.safeParse({
+  // Registered before /issues/:issueId routes so "order" isn't taken for an id.
+  app.put(`${prefix}/reviews/:idOrTitle/issues/order`, async (c) => {
+    const parsed = OrderIssuesRequestSchema.safeParse({ ...(await c.req.json()), review: c.req.param("idOrTitle") });
+    if (!parsed.success) return c.json({ error: parsed.error.message }, 400);
+    return handled(c, () => orderIssues(storeDir, parsed.data, actor));
+  });
+
+  app.post(`${prefix}/reviews/:idOrTitle/issues/:issueId/comments`, async (c) => {
+    const parsed = AddCommentRequestSchema.safeParse({
       ...(await c.req.json()),
       review: c.req.param("idOrTitle"),
-      thread: c.req.param("threadId"),
+      issue: c.req.param("issueId"),
     });
     if (!parsed.success) return c.json({ error: parsed.error.message }, 400);
-    return handled(c, () => reply(storeDir, parsed.data, actor));
+    return handled(c, () => addComment(storeDir, parsed.data, actor), 201);
   });
 
-  app.patch(`${prefix}/reviews/:idOrTitle/threads/:threadId/comments/:commentId`, async (c) => {
+  app.patch(`${prefix}/reviews/:idOrTitle/issues/:issueId/comments/:commentId`, async (c) => {
     const parsed = EditCommentRequestSchema.safeParse({
       ...(await c.req.json()),
       review: c.req.param("idOrTitle"),
-      thread: c.req.param("threadId"),
+      issue: c.req.param("issueId"),
       comment: c.req.param("commentId"),
     });
     if (!parsed.success) return c.json({ error: parsed.error.message }, 400);
     return handled(c, () => editComment(storeDir, parsed.data, actor));
   });
 
-  app.put(`${prefix}/reviews/:idOrTitle/threads/:threadId/status`, async (c) => {
-    const parsed = SetStatusRequestSchema.safeParse({
+  app.post(`${prefix}/reviews/:idOrTitle/issues/:issueId/resolve`, async (c) => {
+    const parsed = ResolveIssueRequestSchema.safeParse({
       ...(await c.req.json()),
       review: c.req.param("idOrTitle"),
-      thread: c.req.param("threadId"),
+      issue: c.req.param("issueId"),
     });
     if (!parsed.success) return c.json({ error: parsed.error.message }, 400);
-    return handled(c, () => setStatus(storeDir, parsed.data, actor));
+    return handled(c, () => resolveIssue(storeDir, parsed.data, actor));
   });
 
-  app.post(`${prefix}/reviews/:idOrTitle/threads/:threadId/acknowledge`, async (c) => {
-    const parsed = AcknowledgeThreadRequestSchema.safeParse({
+  app.post(`${prefix}/reviews/:idOrTitle/issues/:issueId/reopen`, async (c) => {
+    const parsed = ReopenIssueRequestSchema.safeParse({
       review: c.req.param("idOrTitle"),
-      thread: c.req.param("threadId"),
+      issue: c.req.param("issueId"),
     });
     if (!parsed.success) return c.json({ error: parsed.error.message }, 400);
-    return handled(c, () => acknowledgeThread(storeDir, parsed.data, actor));
+    return handled(c, () => reopenIssue(storeDir, parsed.data, actor));
   });
 
-  app.post(`${prefix}/reviews/:idOrTitle/threads/:threadId/focus`, async (c) => {
-    const parsed = FocusThreadRequestSchema.safeParse({
+  app.put(`${prefix}/reviews/:idOrTitle/issues/:issueId/resolution`, async (c) => {
+    const parsed = EditResolutionRequestSchema.safeParse({
+      ...(await c.req.json()),
       review: c.req.param("idOrTitle"),
-      thread: c.req.param("threadId"),
+      issue: c.req.param("issueId"),
     });
     if (!parsed.success) return c.json({ error: parsed.error.message }, 400);
-    return handled(c, () => focusThread(storeDir, parsed.data, actor));
+    return handled(c, () => editResolution(storeDir, parsed.data, actor));
+  });
+
+  app.post(`${prefix}/reviews/:idOrTitle/issues/:issueId/acknowledge`, async (c) => {
+    const parsed = AcknowledgeIssueRequestSchema.safeParse({
+      review: c.req.param("idOrTitle"),
+      issue: c.req.param("issueId"),
+    });
+    if (!parsed.success) return c.json({ error: parsed.error.message }, 400);
+    return handled(c, () => acknowledgeIssue(storeDir, parsed.data, actor));
+  });
+
+  app.post(`${prefix}/reviews/:idOrTitle/issues/:issueId/focus`, async (c) => {
+    const parsed = FocusIssueRequestSchema.safeParse({
+      review: c.req.param("idOrTitle"),
+      issue: c.req.param("issueId"),
+    });
+    if (!parsed.success) return c.json({ error: parsed.error.message }, 400);
+    return handled(c, () => focusIssue(storeDir, parsed.data, actor));
   });
 
   app.post(`${prefix}/reviews/:idOrTitle/notes`, async (c) => {
@@ -267,7 +301,11 @@ export function createApp(ws: Workspace): Hono {
     return handled(c, () => getFileContent(storeDir, parsed.data));
   });
 
-  app.get("/api/config", (c) => handled(c, () => readWorkspaceConfig(ws.mainRoot)));
+  // `repoRoot` lets the UI build editor links for reviews that predate
+  // recording their checkout.
+  app.get("/api/config", (c) =>
+    handled(c, async () => ({ ...(await readWorkspaceConfig(ws.mainRoot)), repoRoot: ws.mainRoot })),
+  );
 
   app.get("/api/reviews/:idOrTitle/presence", (c) => handled(c, () => getPresence(storeDir, c.req.param("idOrTitle"))));
 

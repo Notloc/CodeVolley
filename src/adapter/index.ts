@@ -44,7 +44,7 @@ server.registerTool(
     inputSchema: {
       review: z.string().describe("Review id or title"),
       status: z.array(z.enum(["open", "resolved", "wontfix"])).optional(),
-      path: z.string().nullable().optional(),
+      path: z.string().nullable().optional().describe("Only issues with a location on this path"),
     },
   },
   async (args) => {
@@ -57,139 +57,144 @@ server.registerTool(
   },
 );
 
+// Every issue tool returns the daemon's JSON result as text, or the daemon's
+// error message as a tool error.
+async function run(fn: () => Promise<unknown>) {
+  try {
+    return { content: [{ type: "text" as const, text: JSON.stringify(await fn()) }] };
+  } catch (err) {
+    return toToolError(err);
+  }
+}
+
+const locationInput = z.object({
+  path: z.string(),
+  line: z.number().int().positive(),
+  end_line: z.number().int().positive().nullable().optional(),
+  side: z.enum(["NEW", "OLD"]).optional().describe('Default "NEW"'),
+});
+
 server.registerTool(
-  "create_thread",
+  "create_issue",
   {
-    description: "Create a comment thread anchored to a line (or range) in the latest revision.",
+    description:
+      "File one finding as an issue, pointing at one or more lines (or ranges) in the latest revision. One finding is one issue: if the same problem shows up in several places, list every place in `locations` instead of filing near-duplicates.",
     inputSchema: {
       review: z.string().describe("Review id or title"),
-      path: z.string(),
-      line: z.number().int().positive(),
-      end_line: z.number().int().positive().nullable().optional(),
-      side: z.enum(["NEW", "OLD"]).optional().describe('Default "NEW"'),
       severity: z.enum(["issue", "suggestion", "question", "nit", "praise"]),
-      title: z.string().describe("Collapsed one-line summary shown in the UI"),
-      body: z.string().describe("Full first comment — markdown, may include code blocks"),
-      suggestion: z.string().nullable().optional().describe("Optional replacement code for the anchored range"),
+      summary: z.string().describe("One line, shown in the issue list — a short imperative statement of the problem"),
+      detail: z.string().describe("Markdown: what's wrong, why it matters here, and the concrete fix"),
+      locations: z.array(locationInput).min(1),
+      suggestion: z.string().nullable().optional().describe("Optional replacement code for the first location's range"),
+      priority: z
+        .number()
+        .int()
+        .nullable()
+        .optional()
+        .describe("Display rank, lower first. Usually left unset and assigned afterwards with order_issues"),
     },
   },
-  async (args) => {
-    try {
-      const result = await daemon.createThread(args);
-      return { content: [{ type: "text" as const, text: JSON.stringify(result) }] };
-    } catch (err) {
-      return toToolError(err);
-    }
-  },
+  (args) => run(() => daemon.createIssue(args)),
 );
 
 server.registerTool(
-  "reply",
+  "comment",
   {
-    description: "Reply to a thread, optionally transitioning its status in the same call.",
+    description: "Add a comment to an issue's discussion. Does not change its status — use resolve_issue to close it.",
     inputSchema: {
       review: z.string(),
-      thread: z.string(),
+      issue: z.string(),
       body: z.string(),
-      status: z.enum(["open", "resolved", "wontfix"]).optional(),
     },
   },
-  async (args) => {
-    try {
-      const result = await daemon.reply(args);
-      return { content: [{ type: "text" as const, text: JSON.stringify(result) }] };
-    } catch (err) {
-      return toToolError(err);
-    }
-  },
+  (args) => run(() => daemon.addComment(args)),
 );
 
 server.registerTool(
   "edit_comment",
   {
     description:
-      "Edit one of your own comments. Truncates every comment after it in the thread, since later replies may have responded to the old text.",
+      "Edit one of your own comments. Truncates every comment after it on the issue, since later replies may have responded to the old text.",
     inputSchema: {
       review: z.string(),
-      thread: z.string(),
+      issue: z.string(),
       comment: z.string(),
       body: z.string(),
     },
   },
-  async (args) => {
-    try {
-      const result = await daemon.editComment(args);
-      return { content: [{ type: "text" as const, text: JSON.stringify(result) }] };
-    } catch (err) {
-      return toToolError(err);
-    }
-  },
+  (args) => run(() => daemon.editComment(args)),
 );
 
 server.registerTool(
-  "set_status",
-  {
-    description: "Change a thread's status without adding a comment.",
-    inputSchema: {
-      review: z.string(),
-      thread: z.string(),
-      status: z.enum(["open", "resolved", "wontfix"]),
-    },
-  },
-  async (args) => {
-    try {
-      const result = await daemon.setStatus(args);
-      return { content: [{ type: "text" as const, text: JSON.stringify(result) }] };
-    } catch (err) {
-      return toToolError(err);
-    }
-  },
-);
-
-server.registerTool(
-  "focus_thread",
+  "resolve_issue",
   {
     description:
-      "Declare the thread you're turning your attention to — the reviewer sees 'Claude is thinking…' on it (instead of the passive 'Waiting for Claude…'). Call it right before working a thread's feedback. Focus moves when you call this on another thread, and clears when you reply to, close, or acknowledge the focused thread.",
+      "Close an issue as resolved or won't-fix, with a resolution note. The note is shown in place of the discussion, so it must stand on its own: say what changed (and where), or why it won't be fixed. Calling it on a closed issue replaces the note.",
     inputSchema: {
       review: z.string(),
-      thread: z.string(),
+      issue: z.string(),
+      status: z.enum(["resolved", "wontfix"]),
+      resolution: z.string().describe("Markdown note — e.g. \"Guarded the fetch on (revision, path) in DiffFile.tsx; stale responses are dropped.\""),
     },
   },
-  async (args) => {
-    try {
-      const result = await daemon.focusThread(args);
-      return { content: [{ type: "text" as const, text: JSON.stringify(result) }] };
-    } catch (err) {
-      return toToolError(err);
-    }
-  },
+  (args) => run(() => daemon.resolveIssue(args)),
 );
 
 server.registerTool(
-  "acknowledge_thread",
+  "reopen_issue",
   {
-    description:
-      "Clear a thread's 'awaiting Claude' flag without replying — use when the user's latest comment warrants no response (e.g. an acknowledgement or praise). Does not change the thread's status.",
+    description: "Reopen a resolved or won't-fix issue. Its resolution note is cleared.",
     inputSchema: {
       review: z.string(),
-      thread: z.string(),
+      issue: z.string(),
     },
   },
-  async (args) => {
-    try {
-      const result = await daemon.acknowledgeThread(args);
-      return { content: [{ type: "text" as const, text: JSON.stringify(result) }] };
-    } catch (err) {
-      return toToolError(err);
-    }
+  (args) => run(() => daemon.reopenIssue(args)),
+);
+
+server.registerTool(
+  "order_issues",
+  {
+    description:
+      "Set the order issues are listed in, most important first. Listed issues are ranked in the given order; unlisted ones follow in their existing order. Call it after filing a batch of issues.",
+    inputSchema: {
+      review: z.string(),
+      issues: z.array(z.string()).min(1).describe("Issue ids, most important first"),
+    },
   },
+  (args) => run(() => daemon.orderIssues(args)),
+);
+
+server.registerTool(
+  "focus_issue",
+  {
+    description:
+      "Declare the issue you're turning your attention to — the reviewer sees 'Claude is working' on it (instead of the passive 'Waiting on Claude'). Call it right before working an issue's feedback. Focus moves when you call this on another issue, and clears when you comment on, resolve, or acknowledge the focused issue.",
+    inputSchema: {
+      review: z.string(),
+      issue: z.string(),
+    },
+  },
+  (args) => run(() => daemon.focusIssue(args)),
+);
+
+server.registerTool(
+  "acknowledge_issue",
+  {
+    description:
+      "Clear an issue's 'awaiting Claude' flag without commenting — use when the user's latest comment warrants no response (e.g. an acknowledgement or praise). Does not change the issue's status.",
+    inputSchema: {
+      review: z.string(),
+      issue: z.string(),
+    },
+  },
+  (args) => run(() => daemon.acknowledgeIssue(args)),
 );
 
 server.registerTool(
   "post_note",
   {
-    description: "Post a review-level note not anchored to any line (progress ticker, summary, or directive).",
+    description: "Post a review-level note not tied to any issue (progress ticker, summary, or directive).",
     inputSchema: {
       review: z.string(),
       kind: z.enum(["progress", "summary", "note"]),
@@ -247,10 +252,10 @@ server.registerTool(
   "submit_revision",
   {
     description:
-      "Capture a new immutable revision and re-anchor open threads. Check the `outdated` list in the result — those threads need re-inspection.",
+      "Capture a new immutable revision and re-anchor every issue's locations. Check the `outdated` list in the result — those issues can no longer be found in the code and need re-inspection.",
     inputSchema: {
       review: z.string(),
-      message: z.string().describe("e.g. \"Fixes from threads t-4, t-7\""),
+      message: z.string().describe("e.g. \"Fixes for t-4, t-7\""),
       base: z.string().optional().describe("Defaults to the previous revision's base"),
       head: z.string().optional().describe("Defaults to the previous revision's head"),
       paths: z.array(z.string()).optional().describe("Defaults to the previous revision's paths"),

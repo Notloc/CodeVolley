@@ -8,6 +8,7 @@ import {
   type StoredReview,
   StoredReviewSchema,
 } from "./storage-types.js";
+import { migrateReview } from "./migrate.js";
 import { notifyReviewActivity } from "./waiters.js";
 
 // `storeDir` is the repository's store under ~/.codevolley — see
@@ -59,7 +60,9 @@ function indexEntryFor(review: StoredReview): ReviewIndexEntry {
 export async function readReview(storeDir: string, id: string): Promise<StoredReview | null> {
   const raw = await readJsonIfExists(reviewFilePath(storeDir, id));
   if (raw === null) return null;
-  return StoredReviewSchema.parse(raw);
+  // Older files are upgraded in memory only; the next write persists the new
+  // shape, so reviews nobody touches stay readable by an older build.
+  return StoredReviewSchema.parse(migrateReview(raw));
 }
 
 export async function readIndex(storeDir: string): Promise<ReviewIndex> {
@@ -150,7 +153,7 @@ export async function importLegacyStore(checkout: string, storeDir: string): Pro
     const legacyFile = path.join(legacyReviewsDir, file);
     const raw = await readJsonIfExists(legacyFile);
     if (raw === null) continue;
-    const review = StoredReviewSchema.parse(raw);
+    const review = StoredReviewSchema.parse(migrateReview(raw));
     if (await readReview(storeDir, review.id)) {
       console.error(`codevolley: not importing ${legacyFile} — review ${review.id} already exists in ${storeDir}`);
       continue;

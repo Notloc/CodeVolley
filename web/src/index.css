@@ -1,16 +1,70 @@
-:root {
+:root,
+:root[data-theme="dark"] {
   color-scheme: dark;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --sans: "Bricolage Grotesque Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, monospace;
 
-  /* Slightly-blue dark theme, keyed off the brand bar (--surface). */
-  --bg: #14161e;             /* page */
-  --surface: #1b1e24;        /* brand bar + raised panels */
-  --text: #edeff4;           /* brand off-white */
-  --text-muted: #99a1b3;     /* blue-grey */
-  --border: #2a2f3b;         /* blue-tinted hairline */
-  --bg-subtle: #1f232c;      /* subtle fills (hovers, inset rows) */
-  --code-bg: #191c24;        /* diff/code surface, distinct from the page */
-  --accent: #ff5d9e;         /* brand pink */
+  --paper: #1a1c25;          /* page */
+  --sheet: #22252f;          /* raised surfaces: app bar, open issue, drawer */
+  --ink: #e9ebf2;
+  --muted: #a2a8ba;
+  --faint: #6d7386;
+  --line: #333744;
+  --well: #1e2029;           /* inset fills, code */
+  --brand: #ff5d9e;          /* CodeVolley pink */
+  --brand-soft: #3a2230;
+  --you: #7fa8ff;            /* "Needs you" */
+  --you-soft: #1f2b45;
+  --issue: #ef6b62;
+  --suggestion: #6a9cff;
+  --question: #b18cff;
+  --nit: #8e95a8;
+  --praise: #4cc471;
+  --settled: #4cc471;
+  --wontfix: #7c8296;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 10px 30px rgba(0, 0, 0, 0.3);
+  --drawer-w: min(720px, 94vw);
+
+  /* Older names the file tree and diff styles are written against. */
+  --bg: var(--paper);
+  --surface: var(--sheet);
+  --text: var(--ink);
+  --text-muted: var(--muted);
+  --border: var(--line);
+  --bg-subtle: var(--well);
+  --code-bg: var(--well);
+  --accent: var(--brand);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --paper: #eef0f4;
+  --sheet: #ffffff;
+  --ink: #1b1e2e;
+  --muted: #646b80;
+  --faint: #9aa0b2;
+  --line: #dcdfe7;
+  --well: #f5f6f9;
+  --brand: #e2306f;
+  --brand-soft: #fde7ef;
+  --you: #2563c9;
+  --you-soft: #e5edfb;
+  --issue: #d4433b;
+  --suggestion: #2f74e0;
+  --question: #8a5cf0;
+  --nit: #8b92a5;
+  --praise: #2f9e4f;
+  --settled: #2f9e4f;
+  --wontfix: #8b92a5;
+  --shadow: 0 1px 2px rgba(27, 30, 46, 0.06), 0 8px 24px rgba(27, 30, 46, 0.07);
+}
+
+:root { font-family: var(--sans); }
+
+/* Code is read character by character in a review: no "===" → "≡" ligatures. */
+code, pre, kbd, .mono, .diff-table, .loc, .d-path, .file-tree, .file-section-header {
+  font-variant-ligatures: none;
+  font-feature-settings: "calt" 0, "liga" 0;
 }
 
 body {
@@ -18,6 +72,8 @@ body {
   padding: 1.5rem 2rem;
   background: var(--bg);
   color: var(--text);
+  font-size: 15px;
+  line-height: 1.5;
 }
 
 @font-face {
@@ -35,6 +91,7 @@ body {
   border-bottom: 1px solid var(--border);
   display: flex;
   align-items: center;
+  gap: 1rem;
 }
 .brand {
   display: inline-flex;
@@ -44,14 +101,14 @@ body {
 }
 .brand-ball { display: block; }
 .brand-word {
-  font-family: "Fredoka", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family: "Fredoka", var(--sans);
   font-weight: 600;
-  font-size: 1.9rem;
+  font-size: 1.6rem;
   line-height: 1;
   letter-spacing: 0.01em;
 }
-.brand-code { color: #FF5D9E; }
-.brand-volley { color: #EDEFF4; }
+.brand-code { color: var(--brand); }
+.brand-volley { color: var(--ink); }
 
 .landing {
   max-width: 1400px;
@@ -78,7 +135,7 @@ h1 {
 .meta {
   color: var(--text-muted);
   font-size: 0.85rem;
-  font-family: ui-monospace, monospace;
+  font-family: var(--mono);
   margin: 0.25rem 0 1rem;
 }
 
@@ -89,9 +146,9 @@ h1 {
   border-radius: 999px;
   border: 1px solid currentColor;
 }
-/* Scoped to the pill so it doesn't tint thread panels, which also carry a
-   status-<x> class (see ThreadPanel). */
-.status.status-open { color: #2a8a3e; }
+/* Scoped to the pill so it can't tint anything else carrying a status-<x>
+   class. */
+.status.status-open { color: var(--settled); }
 .status.status-closed { color: var(--text-muted); }
 
 .collapse-caret {
@@ -102,7 +159,7 @@ h1 {
   font-size: 0.7rem;
 }
 
-.error { color: #b32323; }
+.error { color: var(--issue); }
 .loading, .empty { color: var(--text-muted); }
 
 .back-link {
@@ -140,7 +197,7 @@ h1 {
 /* Which checkout (main or worktree) a review was captured from */
 .checkout-label {
   font-size: 0.75rem;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--mono);
   color: var(--text-muted);
   border: 1px solid var(--border);
   border-radius: 4px;
@@ -165,8 +222,8 @@ h1 {
   margin-bottom: 0.5rem;
   min-height: 1.2em;
 }
-.presence-indicator.listening { color: #2a8a3e; }
-.presence-indicator.working { color: #b8860b; }
+.presence-indicator.listening { color: var(--settled); }
+.presence-indicator.working { color: var(--brand); }
 .note-composer, .close-composer { margin-top: 0.5rem; }
 .composer-actions {
   display: flex;
@@ -241,17 +298,17 @@ button:disabled { opacity: 0.5; cursor: default; }
   display: flex;
   align-items: center;
   gap: 0.4rem;
-  font-family: ui-monospace, monospace;
+  font-family: var(--mono);
   font-size: 0.78rem;
   line-height: 1.45;
   padding: 0.14rem 0.4rem;
   border-radius: 4px;
   cursor: pointer;
 }
-/* Slimmer status/thread chips to match the tighter rows. */
+/* Slimmer status/issue chips to match the tighter rows. */
 /* (Status-letter chip styles live with the shared .badge/.status-letter block
    above — used by both the tree and the diff-stack file headers.) */
-.file-tree .thread-badge { font-size: 0.66rem; padding: 0.02rem 0.4rem; }
+.file-tree .issue-badge { font-size: 0.66rem; padding: 0.02rem 0.4rem; }
 .file-tree li:hover { background: var(--bg-subtle); }
 .file-tree li.selected { background: color-mix(in srgb, currentColor 10%, transparent); }
 .file-tree li.file-tree-section {
@@ -298,28 +355,22 @@ button:disabled { opacity: 0.5; cursor: default; }
 .file-tree .file-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
 /* Directory rows: the compressed path segment, slightly muted vs files. */
 .file-tree li.file-tree-dir .file-path { color: var(--text-muted); }
-/* Combined thread badge: comment icon + count of threads still asking for
-   attention (open + outdated). Soft blue tint while anything's open (solid
-   amber would collide with the "modified" file badge); grey tint once only
-   outdated leftovers remain. Hover shows the per-thread tooltip below. */
-.file-tree .thread-badge {
+/* Issue badge: comment icon + count of open issues pointing into the file.
+   Click shows them in the issue list; hover shows the tooltip below. */
+.file-tree .issue-badge {
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
-  background: color-mix(in srgb, #6e9bf0 16%, transparent);
-  border: 1px solid color-mix(in srgb, #6e9bf0 40%, transparent);
-  color: #9db9f2;
+  background: var(--you-soft);
+  border: 1px solid color-mix(in srgb, var(--you) 40%, transparent);
+  color: var(--you);
+  cursor: pointer;
   font-size: 0.7rem;
   border-radius: 999px;
   padding: 0.1rem 0.45rem;
   flex-shrink: 0;
 }
-.file-tree .thread-badge.muted {
-  background: color-mix(in srgb, #6b7180 16%, transparent);
-  border-color: color-mix(in srgb, #6b7180 40%, transparent);
-  color: var(--text-muted);
-}
-.file-tree .thread-badge svg { display: block; }
+.file-tree .issue-badge svg { display: block; }
 
 .tree-tooltip {
   position: fixed;
@@ -334,7 +385,7 @@ button:disabled { opacity: 0.5; cursor: default; }
   border: 1px solid var(--border);
   border-radius: 8px;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family: var(--sans);
   font-size: 0.78rem;
   color: var(--text);
   /* Display-only: must not steal the badge's hover and flicker. */
@@ -342,10 +393,12 @@ button:disabled { opacity: 0.5; cursor: default; }
 }
 .tree-tooltip-row { display: flex; align-items: center; gap: 0.45rem; min-width: 0; }
 .tip-dot { width: 0.5rem; height: 0.5rem; border-radius: 999px; flex-shrink: 0; }
-.tip-open { background: #d29922; }
-.tip-resolved { background: #3fb950; }
-.tip-wontfix { background: #6b7180; }
-.tip-severity { color: var(--text-muted); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.03em; flex-shrink: 0; }
+.tip-issue { background: var(--issue); }
+.tip-suggestion { background: var(--suggestion); }
+.tip-question { background: var(--question); }
+.tip-nit { background: var(--nit); }
+.tip-praise { background: var(--praise); }
+.tip-number { color: var(--text-muted); font-size: 0.72rem; font-variant-numeric: tabular-nums; flex-shrink: 0; }
 .tip-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tree-tooltip-more { color: var(--text-muted); font-size: 0.72rem; }
 
@@ -363,16 +416,16 @@ button:disabled { opacity: 0.5; cursor: default; }
   padding-top: 3px;
   flex-shrink: 0;
   border-radius: 3px;
-  font-family: ui-monospace, monospace;
+  font-family: var(--mono);
   font-size: 0.62rem;
   font-weight: 700;
   background: color-mix(in srgb, currentColor 16%, transparent);
 }
-.status-letter.letter-added { color: color-mix(in srgb, #3fb950 70%, #edeff4); }
-.status-letter.letter-modified { color: color-mix(in srgb, #d29922 70%, #edeff4); }
-.status-letter.letter-deleted { color: color-mix(in srgb, #e5534b 70%, #edeff4); }
-.status-letter.letter-renamed { color: color-mix(in srgb, #6e9bf0 70%, #edeff4); }
-.status-letter.letter-binary { color: color-mix(in srgb, #9aa1b2 70%, #edeff4); }
+.status-letter.letter-added { color: color-mix(in srgb, #3fb950 70%, var(--ink)); }
+.status-letter.letter-modified { color: color-mix(in srgb, #d29922 70%, var(--ink)); }
+.status-letter.letter-deleted { color: color-mix(in srgb, #e5534b 70%, var(--ink)); }
+.status-letter.letter-renamed { color: color-mix(in srgb, #6e9bf0 70%, var(--ink)); }
+.status-letter.letter-binary { color: color-mix(in srgb, #9aa1b2 70%, var(--ink)); }
 
 /* Unified diff table (CSS grid, not <table> — a real table's fixed-layout
    column sizing fights the content-width + overflow behaviour we want here).
@@ -380,7 +433,7 @@ button:disabled { opacity: 0.5; cursor: default; }
    content (max-content), so the whole file grows as wide as its longest line
    and `.diff-file` owns ONE horizontal scrollbar for the entire document.
    `min-width: 100%` keeps short diffs filling the panel. `.diff-file` is also
-   a container so the inline thread/composer rows can be pinned to the visible
+   a container so the expander rows can be pinned to the visible
    width (see .full-row). */
 /* All files stacked in one scroll; the tree scrolls to a section. */
 .diff-stack { min-width: 0; display: flex; flex-direction: column; gap: 1.5rem; }
@@ -398,7 +451,7 @@ button:disabled { opacity: 0.5; cursor: default; }
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 8px 8px 0 0;
-  font-family: ui-monospace, monospace;
+  font-family: var(--mono);
   font-size: 0.85rem;
   font-weight: 600;
   color: inherit;
@@ -408,62 +461,6 @@ button:disabled { opacity: 0.5; cursor: default; }
 .file-section.collapsed .file-section-header { border-radius: 8px; }
 .file-section-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* Outdated-threads count badge (top-right of the file header) → opens modal. */
-.outdated-badge {
-  margin-left: auto;
-  flex-shrink: 0;
-  border: 1px solid var(--border);
-  background: var(--bg-subtle);
-  color: var(--text-muted);
-  font-family: inherit;
-  font-size: 0.7rem;
-  font-weight: 600;
-  padding: 0.15rem 0.55rem;
-  border-radius: 999px;
-  cursor: pointer;
-}
-.outdated-badge:hover { color: var(--text); border-color: var(--text-muted); }
-
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 50;
-  background: rgba(0, 0, 0, 0.55);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 2rem;
-}
-.modal {
-  width: min(760px, 100%);
-  max-height: 85vh;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-}
-.modal-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  padding: 0.75rem 1rem;
-  border-bottom: 1px solid var(--border);
-  font-size: 0.9rem;
-}
-.modal-close {
-  border: none;
-  background: none;
-  color: var(--text-muted);
-  font-size: 1.5rem;
-  line-height: 1;
-  padding: 0 0.25rem;
-  cursor: pointer;
-}
-.modal-close:hover { color: var(--text); }
-.modal-body { padding: 1rem; overflow-y: auto; }
 .file-section .diff-file { border: 1px solid var(--border); border-top: none; border-radius: 0 0 8px 8px; }
 .diff-placeholder { border: 1px solid var(--border); border-top: none; border-radius: 0 0 8px 8px; background: var(--code-bg); }
 
@@ -474,7 +471,7 @@ button:disabled { opacity: 0.5; cursor: default; }
   grid-template-columns: minmax(2.5ch, max-content) minmax(2.5ch, max-content) 1.5ch minmax(max-content, 1fr);
   width: max-content;
   min-width: 100%;
-  font-family: ui-monospace, monospace;
+  font-family: var(--mono);
   font-size: 0.82rem;
 }
 .diff-row {
@@ -493,7 +490,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 .kind-added .line-sign { color: #2a8a3e; }
 .kind-removed .line-sign { color: #b32323; }
 
-/* Thread/composer/expander rows span all columns but must not influence the
+/* Expander rows span all columns but must not influence the
    grid's column sizing: a grid item with an explicit 100cqi width gets
    distributed across the spanned tracks and permanently inflates the flexible
    text column past the container (constant phantom h-scrollbar). So the grid
@@ -512,12 +509,6 @@ button:disabled { opacity: 0.5; cursor: default; }
   width: 100cqi;
   box-sizing: border-box;
 }
-/* Band behind an inline comment matches its anchored line's diff tint. */
-.composer-row-wrapper, .thread-row { padding: 0.5rem 1.5rem; background: var(--bg-subtle); }
-.composer-row-wrapper.kind-unchanged, .thread-row.kind-unchanged { background: var(--bg-subtle); }
-.composer-row-wrapper.kind-added, .thread-row.kind-added { background: color-mix(in srgb, #2a8a3e 14%, transparent); }
-.composer-row-wrapper.kind-removed, .thread-row.kind-removed { background: color-mix(in srgb, #b32323 14%, transparent); }
-
 /* Collapsed run of unchanged lines — dig in 10 at a time from either end
    (shift-click a button to reveal the whole run). */
 .expander-row {
@@ -527,14 +518,14 @@ button:disabled { opacity: 0.5; cursor: default; }
   align-items: center;
   gap: 0.75rem;
   padding: 0.2rem 0.75rem;
-  font-family: ui-monospace, monospace;
+  font-family: var(--mono);
   font-size: 0.78rem;
   color: var(--text-muted);
 }
 .expander-btns { display: flex; flex-direction: column; gap: 0.2rem; }
 .expander-label { color: var(--text-muted); }
 .expander-btn {
-  font-family: ui-monospace, monospace;
+  font-family: var(--mono);
   font-size: 0.75rem;
   padding: 0.05rem 0.5rem;
   border: 1px solid var(--border);
@@ -556,136 +547,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 }
 .expander-row.static-gap .expander-label { font-style: italic; opacity: 0.8; }
 
-/* Thread panel */
-.thread-composer, .thread-panel {
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 0.6rem 0.75rem;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  white-space: normal;
-  background: var(--surface);
-}
-.thread-header {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  margin-bottom: 0.4rem;
-  font-size: 0.85rem;
-  cursor: pointer;
-}
-.thread-panel.collapsed .thread-header { margin-bottom: 0; }
-/* Dim a collapsed (resolved/wontfix) thread so state reads without colour. */
-.thread-panel.collapsed { opacity: 0.7; }
-.thread-panel.collapsed:hover { opacity: 1; }
-.severity-tag, .thread-status-tag, .outdated-tag {
-  font-size: 0.65rem;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-  padding: 0.1rem 0.45rem;
-  border-radius: 999px;
-  /* Tint derives from the per-variant text colour set below. */
-  border: 1px solid color-mix(in srgb, currentColor 45%, transparent);
-  background: color-mix(in srgb, currentColor 15%, transparent);
-}
-
-/* Severity (comment type) colours. */
-.severity-issue .severity-tag { color: #e5534b; }
-.severity-suggestion .severity-tag { color: #4f8ff7; }
-.severity-question .severity-tag { color: #a371f7; }
-.severity-nit .severity-tag { color: #9aa1b2; }
-.severity-praise .severity-tag { color: #3fb950; }
-/* Once a thread is resolved/wontfix, mute its type so it stops calling out
-   (a resolved issue shouldn't still glow red). Same specificity as the rules
-   above, so source order lets this win. */
-.status-resolved .severity-tag,
-.status-wontfix .severity-tag { color: var(--text-muted); }
-
-/* Thread status colours. */
-.status-open .thread-status-tag { color: #d29922; }
-.status-resolved .thread-status-tag { color: #3fb950; }
-.status-wontfix .thread-status-tag { color: #6b7180; }
-
-.outdated-tag { color: #6b7180; }
-.comment {
-  font-size: 0.85rem;
-  margin: 0.5rem 0;
-  padding: 0.5rem 0.65rem;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg);
-}
-.comment-meta { display: flex; gap: 0.5rem; align-items: center; margin-bottom: 0.35rem; }
-/* An author byline (dot + name), deliberately not a pill so it doesn't read
-   as another status/type chip. */
-.comment-author {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  font-size: 0.78rem;
-  font-weight: 600;
-  text-transform: capitalize;
-  color: var(--text-muted);
-}
-.comment-author::before {
-  content: "";
-  width: 0.55rem;
-  height: 0.55rem;
-  border-radius: 999px;
-  background: currentColor;
-  flex-shrink: 0;
-}
-.author-claude .comment-author { color: #f0883e; }
-.author-user .comment-author { color: #6e9bf0; }
-.comment-body { line-height: 1.45; }
-
-/* "Claude is thinking…" — the thread Claude has declared his current focus.
-   Active orange + spinner. */
-.comment.replying {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  border-style: dashed;
-  color: #f0883e;
-  font-size: 0.82rem;
-  font-style: italic;
-}
-/* "Waiting for Claude…" — unhandled user input, but not his focus yet.
-   Deliberately passive: muted grey, gentle pulse instead of a spinner. */
-.comment.waiting {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  border-style: dashed;
-  color: var(--text-muted);
-  font-size: 0.82rem;
-  font-style: italic;
-}
-.wait-dot {
-  width: 0.55em;
-  height: 0.55em;
-  border-radius: 999px;
-  background: currentColor;
-  flex-shrink: 0;
-  animation: wait-pulse 2s ease-in-out infinite;
-}
-@keyframes wait-pulse {
-  0%, 100% { opacity: 0.35; }
-  50% { opacity: 1; }
-}
-.spinner {
-  display: inline-block;
-  width: 0.85em;
-  height: 0.85em;
-  border: 2px solid color-mix(in srgb, currentColor 30%, transparent);
-  border-top-color: currentColor;
-  border-radius: 50%;
-  animation: spin 0.7s linear infinite;
-  flex-shrink: 0;
-}
-@keyframes spin { to { transform: rotate(360deg); } }
-
-/* Rendered Markdown (comment bodies). */
+/* Rendered Markdown (details, comments, resolutions, notes). */
 .markdown > :first-child { margin-top: 0; }
 .markdown > :last-child { margin-bottom: 0; }
 .markdown p { margin: 0.5rem 0; }
@@ -693,21 +555,20 @@ button:disabled { opacity: 0.5; cursor: default; }
 .markdown li { margin: 0.15rem 0; }
 .markdown a { color: var(--accent); text-decoration: none; }
 .markdown a:hover { text-decoration: underline; }
-/* A t-x thread reference in comment/note text — reads as an inline chip,
-   hover shows the thread's title, click navigates to it. */
-a.thread-ref {
-  font-family: ui-monospace, monospace;
-  font-size: 0.9em;
-  color: #8db4f6;
+/* An issue reference (#4) in text — reads as an inline chip, hover shows the
+   issue's summary, click brings it into view. */
+a.issue-ref {
+  font-weight: 600;
+  font-size: 0.92em;
+  color: var(--you);
   text-decoration: none;
-  padding: 0 0.25em;
-  border-radius: 4px;
-  background: color-mix(in srgb, #5b8def 14%, transparent);
-  border: 1px solid color-mix(in srgb, #5b8def 35%, transparent);
+  padding: 0 0.3em;
+  border-radius: 999px;
+  background: var(--you-soft);
 }
-a.thread-ref:hover { background: color-mix(in srgb, #5b8def 26%, transparent); text-decoration: none; }
+a.issue-ref:hover { text-decoration: underline; }
 .markdown code {
-  font-family: ui-monospace, monospace;
+  font-family: var(--mono);
   font-size: 0.85em;
   padding: 0.05rem 0.3rem;
   border-radius: 4px;
@@ -734,57 +595,7 @@ a.thread-ref:hover { background: color-mix(in srgb, #5b8def 26%, transparent); t
 .markdown th, .markdown td { border: 1px solid var(--border); padding: 0.2rem 0.5rem; }
 .markdown img { max-width: 100%; }
 .markdown hr { border: none; border-top: 1px solid var(--border); margin: 0.75rem 0; }
-.suggestion-block {
-  margin: 0.5rem 0;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 0.4rem 0.6rem;
-  background: var(--bg-subtle);
-}
-.suggestion-label { font-size: 0.7rem; text-transform: uppercase; color: var(--text-muted); margin-bottom: 0.2rem; }
-.suggestion-block pre { margin: 0; font-family: ui-monospace, monospace; font-size: 0.82rem; white-space: pre-wrap; }
-.thread-reply { margin-top: 0.5rem; }
-
-.composer-row { display: flex; gap: 0.5rem; margin-bottom: 0.4rem; }
-.composer-row select { width: auto; }
-
-/* Reply + Fix it! sit left; the status transitions (resolve / won't fix)
-   float right. */
-.reply-transitions { margin-left: auto; display: flex; gap: 0.5rem; }
-
-/* Reply lights up in the logo blue once it has something to send. */
-.reply-button:not(:disabled) {
-  border-color: #5b8def;
-  color: #8db4f6;
-  background: color-mix(in srgb, #5b8def 16%, transparent);
-}
-.reply-button:not(:disabled):hover { background: color-mix(in srgb, #5b8def 30%, transparent); }
-.fix-it-button {
-  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
-  color: color-mix(in srgb, var(--accent) 65%, var(--text-muted));
-}
-.fix-it-button:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 10%, transparent); }
-
-/* "Nice" — a praise comment's only lifecycle button (resolves to tuck it
-   away), tinted the praise green. */
-.nice-button {
-  border-color: color-mix(in srgb, #3fb950 40%, var(--border));
-  color: color-mix(in srgb, #3fb950 70%, var(--text-muted));
-}
-.nice-button:hover:not(:disabled) { background: color-mix(in srgb, #3fb950 12%, transparent); }
-
-.other-threads {
-  margin-top: 1rem;
-  padding-top: 0.75rem;
-  border-top: 1px solid var(--border);
-  font-size: 0.85rem;
-}
-.other-threads-label { color: var(--text-muted); font-size: 0.75rem; margin-bottom: 0.5rem; }
-.other-thread { margin-bottom: 0.75rem; }
-.other-thread .thread-meta { display: block; margin-bottom: 0.25rem; }
-.thread-meta { color: var(--text-muted); font-size: 0.75rem; font-family: ui-monospace, monospace; }
-
-/* Tabs: Overview (thread feed) / Details (full diff). */
+/* Tabs: Issues (the list) / Files (full diff). */
 .review-tabs {
   display: flex;
   gap: 0.25rem;
@@ -823,175 +634,369 @@ a.thread-ref:hover { background: color-mix(in srgb, #5b8def 26%, transparent); t
    expander state) but hidden. Declared after .review-body so it wins. */
 .tab-hidden { display: none; }
 
-/* Overview: type-filter sidebar + newest-first feed of thread cards. */
-.overview-body {
+
+/* ---------------------------------------------------------------------------
+   Issues redesign
+   --------------------------------------------------------------------------- */
+
+:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.mono { font-family: var(--mono); font-size: 0.85em; }
+
+/* Severity colour, read by every component through --sev. */
+.sev-issue { --sev: var(--issue); }
+.sev-suggestion { --sev: var(--suggestion); }
+.sev-question { --sev: var(--question); }
+.sev-nit { --sev: var(--nit); }
+.sev-praise { --sev: var(--praise); }
+
+/* Top bar extras */
+.crumb { color: var(--muted); font-size: 0.9rem; text-decoration: none; }
+.crumb::before { content: "/"; margin-right: 0.9rem; color: var(--faint); }
+.crumb:hover { color: var(--ink); }
+.top-right { margin-left: auto; display: flex; gap: 0.5rem; align-items: center; }
+.ghost {
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.3rem 0.65rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+  width: auto;
+}
+.ghost:hover { color: var(--ink); border-color: var(--faint); background: transparent; }
+select.ghost { padding-right: 1.6rem; }
+select.ghost option { background: var(--sheet); color: var(--ink); }
+
+/* Review header: a readable column, matching the issue list beneath it. */
+.review-head, .issues-page {
+  max-width: 920px;
+  margin-inline: auto;
+  transition: margin 0.28s ease;
+}
+@media (min-width: 1500px) {
+  .review.drawer-open .review-head,
+  .review.drawer-open .issues-page {
+    margin-left: 0;
+    max-width: min(920px, calc(100vw - var(--drawer-w) - 6rem));
+  }
+}
+.review-head header { align-items: baseline; flex-wrap: wrap; }
+.review-head h1 { font-size: clamp(1.5rem, 3vw, 2rem); line-height: 1.15; font-weight: 650; letter-spacing: -0.02em; }
+.sub-meta { color: var(--muted); margin: 0.45rem 0 1.2rem; font-size: 0.92rem; }
+.sub-meta .mono { color: var(--ink); }
+.review-actions { border-radius: 12px; background: var(--sheet); border-color: var(--line); }
+.closed-banner { margin: 0 0 1rem; border-radius: 12px; }
+.review-tabs { margin-top: 1.25rem; }
+
+/* Progress strip: one ball per issue, in list order. */
+.rally { margin: 0.4rem 0 1.4rem; display: flex; align-items: center; gap: 1.1rem; flex-wrap: wrap; }
+.court { position: relative; display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: center; padding: 0.3rem 0; }
+.pip {
+  position: relative;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid var(--sev);
+  background: var(--sheet);
+  padding: 0;
   display: grid;
-  grid-template-columns: 190px minmax(0, 1fr);
-  gap: 1.5rem;
+  place-items: center;
+  font-size: 0.66rem;
+  font-weight: 700;
+  color: var(--sev);
+}
+.pip:hover { transform: translateY(-2px); background: var(--sheet); }
+.pip.settled { background: var(--sev); color: var(--sheet); }
+.pip.wontfix { border-style: dashed; border-color: var(--faint); color: var(--faint); }
+.rally-text { color: var(--muted); font-size: 0.92rem; }
+.rally-text b { color: var(--ink); font-weight: 600; }
+
+/* Filters */
+.filters {
+  display: flex;
+  gap: 0.75rem 1.1rem;
+  flex-wrap: wrap;
+  align-items: center;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 1rem;
+}
+.seg { display: inline-flex; background: var(--well); border: 1px solid var(--line); border-radius: 10px; padding: 3px; }
+.seg button {
+  border: 0;
+  background: transparent;
+  border-radius: 7px;
+  padding: 0.28rem 0.75rem;
+  color: var(--muted);
+  font-size: 0.88rem;
+  display: inline-flex;
+  gap: 0.4rem;
+  align-items: center;
+}
+.seg button:hover { background: transparent; color: var(--ink); }
+.seg button.on { background: var(--sheet); color: var(--ink); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15); }
+.seg .n { font-size: 0.78rem; color: var(--faint); font-variant-numeric: tabular-nums; }
+.seg button.on .n { color: var(--muted); }
+.types { display: flex; gap: 0.35rem; flex-wrap: wrap; }
+.chip {
+  border: 1px solid var(--line);
+  background: transparent;
+  border-radius: 999px;
+  padding: 0.18rem 0.65rem 0.18rem 0.5rem;
+  font-size: 0.84rem;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  text-transform: capitalize;
+}
+.chip .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--sev); }
+.chip.on { color: var(--ink); border-color: var(--sev, var(--brand)); background: var(--sheet); }
+.path-chip { text-transform: none; font-family: var(--mono); font-size: 0.78rem; padding-left: 0.65rem; }
+.new-issue-btn { margin-left: auto; }
+
+/* Buttons used across the issue views */
+.btn {
+  border-radius: 8px;
+  padding: 0.36rem 0.85rem;
+  font-size: 0.88rem;
+  font-weight: 500;
+  border: 1px solid var(--line);
+  background: var(--sheet);
+  color: var(--ink);
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+}
+.btn:hover { border-color: var(--faint); background: var(--sheet); }
+.btn.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+.btn.primary:hover { filter: brightness(1.08); background: var(--brand); }
+.btn.good { color: var(--settled); border-color: color-mix(in srgb, var(--settled) 45%, var(--line)); }
+.acts { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.7rem; }
+
+/* Issue list */
+ol.issues { list-style: none; margin: 0; padding: 0; }
+.issue { border-radius: 14px; transition: background 0.15s; }
+.issue + .issue { margin-top: 2px; }
+.issue:hover:not(.open) { background: color-mix(in srgb, var(--sheet) 55%, transparent); }
+.issue.open { background: var(--sheet); box-shadow: var(--shadow); margin: 0.7rem 0; }
+.issue.kbd { box-shadow: inset 0 0 0 1.5px var(--faint); }
+.issue.open.kbd { box-shadow: var(--shadow), inset 0 0 0 1.5px var(--faint); }
+.issue.diffing, .issue.open.diffing { box-shadow: var(--shadow), inset 0 0 0 2px var(--brand); }
+.issue .row {
+  display: grid;
+  grid-template-columns: 2.1rem minmax(0, 1fr) auto;
+  gap: 0.9rem;
+  padding: 0.85rem 1rem;
+  cursor: pointer;
   align-items: start;
 }
-.type-filter {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-  position: sticky;
-  top: 1.5rem;
+.ball {
+  width: 2.1rem;
+  height: 2.1rem;
+  border-radius: 50%;
+  border: 2px solid var(--sev);
+  color: var(--sev);
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  font-size: 0.88rem;
+  font-variant-numeric: tabular-nums;
+  background: var(--sheet);
+  flex-shrink: 0;
 }
-.type-filter li {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.35rem 0.5rem;
-  border-radius: 6px;
-  cursor: pointer;
-  user-select: none;
-  font-size: 0.85rem;
-  text-transform: capitalize;
-  color: var(--text-muted);
-}
-.type-filter li:hover { background: var(--bg-subtle); }
-.type-filter li.active { color: var(--text); background: color-mix(in srgb, currentColor 10%, transparent); }
-.type-count { margin-left: auto; font-size: 0.75rem; opacity: 0.7; font-variant-numeric: tabular-nums; }
-/* Fraction: the open count leads at full weight, the /total trails muted, so
-   the eye lands on what's left to resolve. All-resolved dims the whole thing. */
-.type-count.fraction { opacity: 1; color: var(--text-muted); }
-.type-count.fraction .count-open { color: var(--text); font-weight: 600; }
-.type-count.fraction.done { opacity: 0.55; }
-.type-count.fraction.done .count-open { color: inherit; font-weight: inherit; }
-/* Dots reuse the severity-tag palette so the sidebar keys to the cards. */
-.type-dot { width: 0.55rem; height: 0.55rem; border-radius: 999px; flex-shrink: 0; }
-.type-dot.sev-issue { background: #e5534b; }
-.type-dot.sev-suggestion { background: #4f8ff7; }
-.type-dot.sev-question { background: #a371f7; }
-.type-dot.sev-nit { background: #9aa1b2; }
-.type-dot.sev-praise { background: #3fb950; }
+.ball.small { width: 1.8rem; height: 1.8rem; font-size: 0.8rem; }
+.settled .ball { background: var(--sev); color: var(--sheet); }
+.wontfix .ball { border-style: dashed; border-color: var(--faint); color: var(--faint); background: transparent; }
+.summary { font-weight: 600; font-size: 1.04rem; line-height: 1.35; margin-top: 0.2rem; }
+.summary .markdown p { margin: 0; }
+.settled .summary, .wontfix .summary { color: var(--muted); font-weight: 500; }
+.wontfix .summary { text-decoration: line-through; text-decoration-color: var(--faint); }
+.where { display: flex; gap: 0.4rem 0.6rem; flex-wrap: wrap; align-items: center; margin-top: 0.4rem; font-size: 0.84rem; color: var(--muted); }
+.kind { color: var(--sev); font-weight: 500; text-transform: capitalize; }
+.settled .kind, .wontfix .kind { color: var(--faint); }
+.outcome { color: var(--muted); min-width: 0; }
+.outcome em { font-style: normal; color: var(--settled); font-weight: 500; }
+.wontfix .outcome em { color: var(--wontfix); }
 
-.overview-feed {
-  max-width: 1100px;
-  margin-inline: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 1.25rem;
-}
-.overview-empty { padding: 2rem 0; text-align: center; }
-.thread-card {
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  overflow: hidden;
-  background: var(--code-bg);
-}
-/* Card header owns the collapse + always-visible context (status, title,
-   severity, path:line link) — the thread panel inside renders bare. */
-.thread-card-header {
-  display: flex;
+/* Location chip: editor link + diff button */
+.loc { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 7px; background: var(--well); overflow: hidden; max-width: 100%; }
+.loc a, .loc .loc-text {
+  display: inline-flex;
   align-items: center;
-  gap: 0.6rem;
-  padding: 0.5rem 0.8rem;
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
-  font-size: 0.85rem;
-  cursor: pointer;
-  user-select: none;
-}
-.thread-card.collapsed .thread-card-header { border-bottom: none; }
-/* Same treatment as collapsed thread panels: state reads without colour. */
-.thread-card.collapsed { opacity: 0.75; }
-.thread-card.collapsed:hover { opacity: 1; }
-.thread-card-title {
-  flex: 1;
+  gap: 0.35rem;
+  padding: 0.1rem 0.5rem;
+  text-decoration: none;
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 0.76rem;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
-.thread-card-header .thread-status-tag,
-.thread-card-header .severity-tag,
-.thread-card-header .outdated-tag { flex-shrink: 0; }
-.thread-card-link {
-  border: none;
-  background: none;
-  padding: 0;
+.loc a > span, .loc .loc-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.loc .dir { color: var(--faint); }
+.loc .ln { color: var(--brand); }
+.loc svg { width: 12px; height: 12px; flex-shrink: 0; }
+.loc a:hover { background: var(--sheet); }
+.loc button {
+  border: 0;
+  border-left: 1px solid var(--line);
   border-radius: 0;
-  font-family: ui-monospace, monospace;
-  font-size: 0.78rem;
-  font-weight: 600;
-  color: #8db4f6;
-  cursor: pointer;
-  display: flex;
-  min-width: 0;
-  max-width: 45%;
-  white-space: nowrap;
+  background: transparent;
+  padding: 0.12rem 0.5rem;
+  color: var(--muted);
+  font-size: 0.76rem;
 }
-/* When space runs out the directory part gives way first, so the
-   basename:line — the part you actually navigate by — stays visible. */
-.thread-card-link .link-dir { overflow: hidden; text-overflow: ellipsis; flex-shrink: 1; min-width: 0; }
-.thread-card-link .link-file { flex-shrink: 0; }
-.thread-card-link:hover { text-decoration: underline; background: none; }
-.thread-card-rev { color: var(--text-muted); font-size: 0.78rem; flex-shrink: 0; }
-.thread-card-time { color: var(--text-muted); font-size: 0.78rem; flex-shrink: 0; }
-/* Fallback body when a snippet can't be built (binary, fetch failure). */
-.thread-card-body { padding: 0.75rem; }
-.thread-card .diff-placeholder { border: none; border-radius: 0; }
-/* Snippet line numbers aren't comment targets — no pointer affordance. */
-.thread-card .line-no { cursor: default; }
-.thread-card .line-no:hover { opacity: 0.5; background: none; }
+.loc button:hover { color: var(--ink); background: var(--sheet); }
+.loc.stale a > span, .loc.stale .loc-text { text-decoration: line-through; text-decoration-color: var(--faint); }
 
-/* Action rows: compact timeline lines for activity after a thread's creation
-   (status changes, revisions, review close/reopen). */
-.action-row {
-  display: flex;
+/* Whose move */
+.turn {
+  display: inline-flex;
   align-items: center;
-  gap: 0.6rem;
-  padding: 0 0.9rem;
-  font-size: 0.85rem;
-  color: var(--text-muted);
-}
-.action-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.action-dot { width: 0.55rem; height: 0.55rem; border-radius: 999px; flex-shrink: 0; }
-/* Dot keys to the resulting state (same palette as the status tags). */
-.dot-resolved .action-dot { background: #3fb950; }
-.dot-open .action-dot { background: #d29922; }
-.dot-wontfix .action-dot { background: #6b7180; }
-.dot-revision .action-dot { background: #4f8ff7; }
-.dot-review .action-dot { background: var(--accent); }
-.action-actor.actor-claude { color: #f0883e; }
-.action-actor.actor-user { color: #6e9bf0; }
-.action-thread-link {
-  border: none;
-  background: none;
-  padding: 0;
-  border-radius: 0;
-  font-size: inherit;
-  font-style: italic;
-  color: var(--text);
-  cursor: pointer;
-}
-.action-thread-link:hover { text-decoration: underline; background: none; }
-.action-time { margin-left: auto; flex-shrink: 0; font-size: 0.78rem; }
-
-/* Landing flash when an action row's link brings you to a card. */
-@keyframes card-flash {
-  0% { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent); }
-  100% { border-color: var(--border); box-shadow: 0 0 0 3px transparent; }
-}
-.thread-card.flash { animation: card-flash 1.5s ease-out; }
-
-/* Threads that arrive while the reader is scrolled into the feed are held
-   back (no content shifting mid-read); this sticky pill reveals them. */
-.new-threads-pill {
-  position: sticky;
-  top: 0.75rem;
-  z-index: 10;
-  align-self: center;
+  gap: 0.4rem;
+  font-size: 0.82rem;
   border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--border));
-  background: var(--surface);
-  color: var(--accent);
-  font-weight: 600;
-  padding: 0.35rem 0.9rem;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+  padding: 0.2rem 0.65rem 0.2rem 0.45rem;
+  white-space: nowrap;
+  margin-top: 0.2rem;
 }
-.new-threads-pill:hover { background: color-mix(in srgb, var(--accent) 12%, var(--surface)); }
+.turn i { width: 9px; height: 9px; border-radius: 50%; background: currentColor; }
+.turn.you { color: var(--you); background: var(--you-soft); }
+.turn.claude { color: var(--brand); background: var(--brand-soft); }
+.turn.working i, .working-line i { background: transparent; border: 2px solid currentColor; border-right-color: transparent; animation: spin 0.8s linear infinite; }
+.turn.done { color: var(--faint); padding-inline: 0; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* Expanded issue */
+.issue .body { padding: 0 1.25rem 1.25rem calc(1rem + 2.1rem + 0.9rem); }
+.part + .part { margin-top: 1.4rem; }
+.part h3 { font-size: 0.86rem; font-weight: 600; color: var(--muted); margin: 0 0 0.4rem; }
+.detail, .resolution, .thread, .suggestion { max-width: 68ch; }
+.suggestion { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; margin-top: 0.6rem; }
+.suggestion .cap { font-size: 0.8rem; color: var(--muted); padding: 0.35rem 0.7rem; background: var(--well); border-bottom: 1px solid var(--line); }
+.suggestion pre { margin: 0; padding: 0.6rem 0.75rem; font-family: var(--mono); font-size: 0.8rem; overflow-x: auto; }
+.resolution { border-radius: 10px; padding: 0.8rem 0.95rem; }
+.resolution.filled {
+  background: color-mix(in srgb, var(--settled) 9%, var(--sheet));
+  border: 1px solid color-mix(in srgb, var(--settled) 30%, var(--line));
+}
+.resolution.filled.wf { background: var(--well); border-color: var(--line); }
+.resolution .by { font-size: 0.84rem; color: var(--muted); display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; margin-bottom: 0.3rem; }
+.resolution .by b { color: var(--settled); font-weight: 600; }
+.resolution.wf .by b { color: var(--muted); }
+.resolution .by-acts { margin-left: auto; display: flex; gap: 0.4rem; }
+.resolution .by-acts .ghost { padding: 0.12rem 0.55rem; font-size: 0.8rem; }
+.resolution.empty { border: 1.5px dashed var(--line); color: var(--muted); font-size: 0.92rem; }
+.resolution textarea { margin-top: 0.55rem; background: var(--sheet); }
+textarea:focus, input[type="text"]:focus, input[type="number"]:focus { outline: none; border-color: var(--brand); }
+input[type="number"] {
+  font-family: inherit;
+  font-size: 0.9rem;
+  padding: 0.4rem 0.5rem;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: inherit;
+}
+
+/* Comments */
+.thread { display: flex; flex-direction: column; gap: 0.8rem; }
+.toggle { border: 0; background: none; padding: 0; color: var(--muted); font-weight: 600; font-size: 0.86rem; display: inline-flex; gap: 0.35rem; align-items: center; align-self: flex-start; }
+.toggle:hover { color: var(--ink); background: none; }
+.toggle svg { width: 10px; height: 10px; transition: transform 0.15s; }
+.toggle.on svg { transform: rotate(90deg); }
+.cmt { display: grid; grid-template-columns: 1.75rem minmax(0, 1fr); gap: 0.65rem; }
+.av { width: 1.75rem; height: 1.75rem; border-radius: 50%; display: grid; place-items: center; font-size: 0.72rem; font-weight: 700; }
+.av.claude { background: var(--brand-soft); color: var(--brand); }
+.av.user { background: var(--you-soft); color: var(--you); }
+.cmt .who { font-size: 0.84rem; color: var(--muted); display: flex; gap: 0.5rem; align-items: baseline; }
+.cmt .who b { color: var(--ink); font-weight: 600; }
+.working-line, .waiting-line { display: flex; gap: 0.5rem; align-items: center; font-size: 0.88rem; padding-left: 2.4rem; }
+.working-line { color: var(--brand); }
+.waiting-line { color: var(--muted); }
+.working-line i, .waiting-line i { width: 10px; height: 10px; border-radius: 50%; }
+.waiting-line i { background: currentColor; animation: wait-pulse 2s ease-in-out infinite; }
+@keyframes wait-pulse { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
+.reply { padding-left: 2.4rem; }
+.reply .acts { justify-content: flex-end; margin-top: 0.45rem; }
+.reply textarea, .comment-edit textarea { background: var(--well); }
+
+.keys { margin: 2rem 0; color: var(--faint); font-size: 0.84rem; display: flex; gap: 1rem; flex-wrap: wrap; }
+kbd { font-family: var(--mono); font-size: 0.74rem; color: var(--muted); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 0 0.35rem; background: var(--sheet); }
+.none { color: var(--muted); padding: 2rem 1rem; list-style: none; }
+
+/* New issue form */
+.new-issue {
+  background: var(--sheet);
+  box-shadow: var(--shadow);
+  border-radius: 14px;
+  padding: 1rem 1.2rem;
+  margin-bottom: 1.2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+.new-issue-head { display: flex; align-items: center; gap: 0.75rem; }
+.new-issue-head h2 { font-size: 1rem; margin: 0; }
+.new-issue-head select { width: auto; margin-left: auto; }
+.new-issue select option { background: var(--sheet); color: var(--ink); }
+.new-issue-locs { display: flex; flex-direction: column; gap: 0.4rem; }
+.new-issue-loc { display: grid; grid-template-columns: minmax(0, 1fr) 6rem 5.5rem auto; gap: 0.4rem; align-items: center; }
+.new-issue-loc select:first-child { font-family: var(--mono); font-size: 0.8rem; }
+.new-issue-hint { margin: 0; color: var(--muted); font-size: 0.85rem; }
+.new-issue-hint .link-button { font-size: 0.85rem; color: var(--you); }
+.new-issue .acts { margin-top: 0.2rem; }
+
+/* Files tab: clicking a line number files an issue there. */
+.line-no.clickable { cursor: pointer; }
+.line-no:not(.clickable) { cursor: default; }
+.diff-row.highlighted { box-shadow: inset 3px 0 0 var(--brand); background: color-mix(in srgb, var(--brand) 10%, transparent); }
+.diff-row.highlighted.kind-added { background: color-mix(in srgb, var(--brand) 8%, color-mix(in srgb, #2a8a3e 14%, transparent)); }
+
+/* Diff drawer */
+.drawer {
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: var(--drawer-w);
+  background: var(--sheet);
+  border-left: 1px solid var(--line);
+  box-shadow: -20px 0 60px rgba(0, 0, 0, 0.25);
+  display: flex;
+  flex-direction: column;
+  z-index: 20;
+  transform: translateX(100%);
+  visibility: hidden;
+  transition: transform 0.28s cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0s linear 0.28s;
+}
+.drawer.show { transform: none; visibility: visible; transition: transform 0.28s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.d-head { padding: 1rem 1.1rem 0.8rem; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0.8rem; align-items: start; }
+.d-title { font-weight: 600; line-height: 1.3; }
+.d-title .markdown p { margin: 0; }
+.d-path { font-family: var(--mono); font-size: 0.78rem; color: var(--muted); margin-top: 0.2rem; }
+.d-close { border: 0; background: transparent; color: var(--muted); width: 2rem; height: 2rem; border-radius: 8px; display: grid; place-items: center; padding: 0; }
+.d-close:hover { background: var(--well); color: var(--ink); }
+.d-bar { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; padding: 0.6rem 1.1rem; border-bottom: 1px solid var(--line); }
+.d-bar .seg button { font-size: 0.8rem; padding: 0.2rem 0.6rem; }
+.d-bar .spacer { flex: 1; }
+.d-locs { display: flex; gap: 0.35rem; flex-wrap: wrap; }
+.d-locs button { font-family: var(--mono); font-size: 0.74rem; border: 1px solid var(--line); background: transparent; border-radius: 6px; padding: 0.12rem 0.45rem; color: var(--muted); }
+.d-locs button.on { color: var(--ink); border-color: var(--brand); }
+.d-body { flex: 1; overflow: auto; background: var(--well); }
+.d-body .diff-file { overflow-x: visible; min-height: 100%; }
+.d-empty { padding: 1rem; }
+
+@media (max-width: 680px) {
+  body { padding: 1rem 16px; }
+  .app-bar { margin: -1rem -16px 1rem; padding-inline: 16px; }
+  .crumb { display: none; }
+  .issue .row { grid-template-columns: 2.1rem minmax(0, 1fr); }
+  .issue .row .turn { grid-column: 2; justify-self: start; }
+  .issue .body { padding-left: 1rem; }
+  .reply, .working-line, .waiting-line { padding-left: 0; }
+  .new-issue-loc { grid-template-columns: 1fr 1fr; }
+  .review-body { grid-template-columns: 1fr; }
+  .file-tree { position: static; max-height: 40vh; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation-duration: 0s !important; }
+}

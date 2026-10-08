@@ -1,30 +1,37 @@
 import { existsSync } from "node:fs";
 import { generateReviewId } from "../shared/id.js";
 import {
-  type AcknowledgeThreadRequest,
-  type AcknowledgeThreadResponse,
-  type FocusThreadRequest,
-  type FocusThreadResponse,
+  type AcknowledgeIssueRequest,
+  type AcknowledgeIssueResponse,
+  type AddCommentRequest,
+  type AddCommentResponse,
   type CloseReviewRequest,
   type CloseReviewResponse,
+  type CreateIssueRequest,
+  type CreateIssueResponse,
   type CreateReviewRequest,
   type CreateReviewResponse,
-  type CreateThreadRequest,
-  type CreateThreadResponse,
   type EditCommentRequest,
   type EditCommentResponse,
+  type EditResolutionRequest,
+  type EditResolutionResponse,
+  type FocusIssueRequest,
+  type FocusIssueResponse,
   type GetFileContentRequest,
   type GetFileContentResponse,
   type GetReviewRequest,
   type ListReviewsResponse,
+  type LocationInput,
+  type OrderIssuesRequest,
+  type OrderIssuesResponse,
   type PostNoteRequest,
   type PostNoteResponse,
+  type ReopenIssueRequest,
+  type ReopenIssueResponse,
   type ReopenReviewRequest,
   type ReopenReviewResponse,
-  type ReplyRequest,
-  type ReplyResponse,
-  type SetStatusRequest,
-  type SetStatusResponse,
+  type ResolveIssueRequest,
+  type ResolveIssueResponse,
   type SubmitRevisionRequest,
   type SubmitRevisionResponse,
   WAIT_FOR_ACTIVITY_DEFAULT_TIMEOUT_SECONDS,
@@ -37,24 +44,26 @@ import {
   type Anchor,
   type Comment,
   type Event,
+  IssueSchema,
+  type Location,
   type Note,
   RevisionFileSchema,
   type Review,
-  ThreadSchema,
 } from "../shared/types.js";
 import { appendEvent } from "./events.js";
 import { NotFoundError, ReviewClosedError, ValidationError } from "./errors.js";
 import { internContent, resolveContent } from "./content-store.js";
 import { type CapturedFile, captureDiff, GitError } from "./git.js";
-import { nextCommentId, nextNoteId, nextThreadId } from "./ids.js";
+import { nextCommentId, nextIssueId, nextNoteId } from "./ids.js";
 import { readIndex, readReview, resolveReviewId, writeReview } from "./persistence.js";
 import { findAnchorLine } from "./reanchor.js";
 import {
+  CURRENT_SCHEMA_VERSION,
   projectReview,
+  type StoredIssue,
   type StoredReview,
   type StoredRevision,
   type StoredRevisionFile,
-  type StoredThread,
 } from "./storage-types.js";
 import { isListening, isOnline, setListening, waitForReviewActivity } from "./waiters.js";
 
@@ -80,14 +89,20 @@ function assertWritable(review: StoredReview): void {
   }
 }
 
-function findThreadOrThrow(review: StoredReview, threadId: string): StoredThread {
-  const thread = review.threads.find((t) => t.id === threadId);
-  if (!thread) {
-    const known = review.threads.map((t) => t.id).join(", ") || "(none)";
-    throw new NotFoundError(`Unknown thread "${threadId}" in review "${review.id}". Known threads: ${known}`);
+function findIssueOrThrow(review: StoredReview, issueId: string): StoredIssue {
+  const issue = review.issues.find((i) => i.id === issueId);
+  if (!issue) {
+    const known = review.issues.map((i) => i.id).join(", ") || "(none)";
+    throw new NotFoundError(`Unknown issue "${issueId}" in review "${review.id}". Known issues: ${known}`);
   }
-  return thread;
+  return issue;
 }
+
+const latestRevisionOf = (review: StoredReview): StoredRevision => review.revisions[review.revisions.length - 1];
+
+// Slim event payload naming the issue — full snapshots only go on creation
+// and comment events, where the reader needs the content.
+const issueRef = (issue: StoredIssue) => ({ issue: issue.id, summary: issue.summary });
 
 // Turns a fresh capture into stored files, interning each side's content into
 // the review's shared blob pool (mutated in place). Files that didn't change
@@ -144,13 +159,14 @@ export async function createReview(
     createdAt: now,
     url,
     checkout,
+    schemaVersion: CURRENT_SCHEMA_VERSION,
     revisions: [revision],
-    threads: [],
+    issues: [],
     notes: [],
     events: [],
     blobs,
     lastSeq: 0,
-    _threadSeq: 0,
+    _issueSeq: 0,
     _noteSeq: 0,
   };
 
@@ -191,10 +207,12 @@ export async function getReview(storeDir: string, req: GetReviewRequest): Promis
   const filtered: StoredReview = wantsFilter
     ? {
         ...stored,
-        threads: stored.threads.filter(
-          (t) =>
-            (req.status === undefined || req.status.includes(t.status)) &&
-            (req.path === undefined || req.path === null || t.anchor.path === req.path || t.currentAnchor.path === req.path),
+        issues: stored.issues.filter(
+          (i) =>
+            (req.status === undefined || req.status.includes(i.status)) &&
+            (req.path === undefined ||
+              req.path === null ||
+              i.locations.some((l) => l.anchor.path === req.path || l.currentAnchor.path === req.path)),
         ),
       }
     : stored;
@@ -202,209 +220,255 @@ export async function getReview(storeDir: string, req: GetReviewRequest): Promis
   return { ok: true, review: projectReview(filtered) };
 }
 
-// Anchors against the latest revision (design doc §3: create_thread).
-export async function createThread(
-  storeDir: string,
-  req: CreateThreadRequest,
-  actor: Actor,
-): Promise<CreateThreadResponse> {
-  const review = await resolveAndReadReview(storeDir, req.review);
-  assertWritable(review);
-
-  const latestRevision = review.revisions[review.revisions.length - 1];
-  const file = latestRevision.files.find((f) => f.path === req.path);
+// Validates one location against the latest revision and turns it into an
+// anchor there (design doc §3: anchors are always filed on the latest revision).
+function anchorFor(review: StoredReview, loc: LocationInput): Anchor {
+  const latestRevision = latestRevisionOf(review);
+  const file = latestRevision.files.find((f) => f.path === loc.path);
   if (!file) {
     const known = latestRevision.files.map((f) => f.path).join(", ") || "(none)";
-    throw new ValidationError(`Path "${req.path}" is not in revision ${latestRevision.number}. Valid paths: ${known}`);
+    throw new ValidationError(`Path "${loc.path}" is not in revision ${latestRevision.number}. Valid paths: ${known}`);
   }
   if (file.status === "binary") {
-    throw new ValidationError(`"${req.path}" is a binary file — it has no line content to anchor a thread to.`);
+    throw new ValidationError(`"${loc.path}" is a binary file — it has no line content to point an issue at.`);
   }
 
-  const side = req.side ?? "NEW";
+  const side = loc.side ?? "NEW";
   const content = resolveContent(review.blobs, side === "NEW" ? file.newRef : file.oldRef);
   // A hunked large file has no full content stored; its real line count was
   // captured alongside the patch, so range-checking still works.
   const lineCount = content !== null ? content.split("\n").length : side === "NEW" ? file.newLines : file.oldLines;
   if (lineCount === null) {
-    throw new ValidationError(`"${req.path}" has no ${side} content in revision ${latestRevision.number} (file is ${file.status}).`);
+    throw new ValidationError(`"${loc.path}" has no ${side} content in revision ${latestRevision.number} (file is ${file.status}).`);
   }
-  if (req.line < 1 || req.line > lineCount) {
-    throw new ValidationError(`Line ${req.line} is out of range for "${req.path}" (${side} side has ${lineCount} lines).`);
+  if (loc.line < 1 || loc.line > lineCount) {
+    throw new ValidationError(`Line ${loc.line} is out of range for "${loc.path}" (${side} side has ${lineCount} lines).`);
   }
-  if (req.end_line != null && (req.end_line < req.line || req.end_line > lineCount)) {
-    throw new ValidationError(`end_line ${req.end_line} is out of range for "${req.path}" (${side} side has ${lineCount} lines).`);
+  if (loc.end_line != null && (loc.end_line < loc.line || loc.end_line > lineCount)) {
+    throw new ValidationError(`end_line ${loc.end_line} is out of range for "${loc.path}" (${side} side has ${lineCount} lines).`);
   }
 
-  const anchor: Anchor = {
-    revision: latestRevision.number,
-    path: req.path,
-    side,
-    line: req.line,
-    endLine: req.end_line ?? null,
-  };
+  return { revision: latestRevision.number, path: loc.path, side, line: loc.line, endLine: loc.end_line ?? null };
+}
 
-  const thread: StoredThread = {
-    id: nextThreadId(review),
+export async function createIssue(storeDir: string, req: CreateIssueRequest, actor: Actor): Promise<CreateIssueResponse> {
+  const review = await resolveAndReadReview(storeDir, req.review);
+  assertWritable(review);
+
+  const locations: Location[] = req.locations.map((loc) => {
+    const anchor = anchorFor(review, loc);
+    return { anchor, currentAnchor: anchor, anchorState: "current" };
+  });
+
+  const issue: StoredIssue = {
+    id: nextIssueId(review),
     severity: req.severity,
     status: "open",
-    title: req.title,
-    anchor,
-    currentAnchor: anchor,
-    anchorState: "current",
+    summary: req.summary,
+    detail: req.detail,
+    author: actor,
+    createdAt: new Date().toISOString(),
+    priority: req.priority ?? null,
+    locations,
     suggestion: req.suggestion ?? null,
+    resolution: null,
     comments: [],
-    // A user-authored thread needs Claude's attention; a Claude review comment
-    // is awaiting the user, not Claude.
+    // A user-filed issue needs Claude's attention; one Claude files is
+    // awaiting the user, not Claude.
     awaitingClaude: actor === "user",
     claudeThinking: false,
     _commentSeq: 0,
   };
-  const comment: Comment = { id: nextCommentId(thread), author: actor, body: req.body, createdAt: new Date().toISOString() };
-  thread.comments.push(comment);
-  review.threads.push(thread);
+  review.issues.push(issue);
 
-  appendEvent(review, actor, "thread_created", ThreadSchema.parse(thread));
+  appendEvent(review, actor, "issue_created", IssueSchema.parse(issue));
   await writeReview(storeDir, review);
 
-  return { thread: thread.id };
+  return { issue: issue.id };
 }
 
-export async function reply(storeDir: string, req: ReplyRequest, actor: Actor): Promise<ReplyResponse> {
+export async function addComment(storeDir: string, req: AddCommentRequest, actor: Actor): Promise<AddCommentResponse> {
   const review = await resolveAndReadReview(storeDir, req.review);
   assertWritable(review);
-  const thread = findThreadOrThrow(review, req.thread);
+  const issue = findIssueOrThrow(review, req.issue);
 
-  const comment: Comment = { id: nextCommentId(thread), author: actor, body: req.body, createdAt: new Date().toISOString() };
-  thread.comments.push(comment);
-  // A user reply reopens the need for Claude's attention; a Claude reply clears
-  // it (it's now the user's turn).
-  thread.awaitingClaude = actor === "user";
-  // A Claude reply is the natural end of "thinking" on the thread.
-  if (actor === "claude") thread.claudeThinking = false;
-  appendEvent(review, actor, "comment_added", { thread: ThreadSchema.parse(thread), comment });
-
-  if (req.status !== undefined && req.status !== thread.status) {
-    thread.status = req.status;
-    if (thread.status !== "open") thread.awaitingClaude = false;
-    appendEvent(review, actor, "thread_status_changed", {
-      thread: thread.id,
-      status: thread.status,
-      path: thread.anchor.path,
-      title: thread.title,
-    });
-  }
+  const comment: Comment = { id: nextCommentId(issue), author: actor, body: req.body, createdAt: new Date().toISOString() };
+  issue.comments.push(comment);
+  // A user comment reopens the need for Claude's attention; a Claude comment
+  // clears it (it's now the user's turn) and ends his "thinking".
+  issue.awaitingClaude = actor === "user";
+  if (actor === "claude") issue.claudeThinking = false;
+  appendEvent(review, actor, "comment_added", { issue: IssueSchema.parse(issue), comment });
 
   await writeReview(storeDir, review);
-  return { thread: thread.id, status: thread.status };
+  return { issue: issue.id, comment: comment.id };
 }
 
-// Truncates the thread: every comment after the edited one is discarded
-// (design doc §3: edit_comment). Only the comment's own author may edit it.
+// Truncates the issue's comments: every comment after the edited one is
+// discarded (design doc §3: edit_comment). Only the comment's own author may
+// edit it.
 export async function editComment(storeDir: string, req: EditCommentRequest, actor: Actor): Promise<EditCommentResponse> {
   const review = await resolveAndReadReview(storeDir, req.review);
   assertWritable(review);
-  const thread = findThreadOrThrow(review, req.thread);
+  const issue = findIssueOrThrow(review, req.issue);
 
-  const idx = thread.comments.findIndex((c) => c.id === req.comment);
+  const idx = issue.comments.findIndex((c) => c.id === req.comment);
   if (idx === -1) {
-    const known = thread.comments.map((c) => c.id).join(", ") || "(none)";
-    throw new NotFoundError(`Unknown comment "${req.comment}" in thread "${thread.id}". Known comments: ${known}`);
+    const known = issue.comments.map((c) => c.id).join(", ") || "(none)";
+    throw new NotFoundError(`Unknown comment "${req.comment}" on issue "${issue.id}". Known comments: ${known}`);
   }
-  const target = thread.comments[idx];
+  const target = issue.comments[idx];
   if (target.author !== actor) {
     throw new ValidationError(`Comment "${req.comment}" was authored by "${target.author}", not "${actor}" — edit_comment can only edit the caller's own comments.`);
   }
 
-  const truncated = thread.comments.slice(idx + 1).map((c) => c.id);
+  const truncated = issue.comments.slice(idx + 1).map((c) => c.id);
   target.body = req.body;
-  thread.comments = thread.comments.slice(0, idx + 1);
+  issue.comments = issue.comments.slice(0, idx + 1);
 
-  appendEvent(review, actor, "comment_edited", { thread: ThreadSchema.parse(thread), comment: target, truncated });
+  appendEvent(review, actor, "comment_edited", { issue: IssueSchema.parse(issue), comment: target, truncated });
   await writeReview(storeDir, review);
 
-  return { thread: thread.id, comments: thread.comments };
+  return { issue: issue.id, comments: issue.comments };
 }
 
-export async function setStatus(storeDir: string, req: SetStatusRequest, actor: Actor): Promise<SetStatusResponse> {
+// Closes an issue with a note saying what was done or why not. Resolving an
+// already-closed issue replaces its resolution.
+export async function resolveIssue(storeDir: string, req: ResolveIssueRequest, actor: Actor): Promise<ResolveIssueResponse> {
   const review = await resolveAndReadReview(storeDir, req.review);
   assertWritable(review);
-  const thread = findThreadOrThrow(review, req.thread);
+  const issue = findIssueOrThrow(review, req.issue);
 
-  thread.status = req.status;
-  // A resolved/wontfix thread no longer awaits Claude; a user reopening one is
-  // asking for Claude again.
-  thread.awaitingClaude = thread.status === "open" && actor === "user";
-  // Claude acting on the status ends his thinking; so does the thread closing
-  // out from under him.
-  if (actor === "claude" || thread.status !== "open") thread.claudeThinking = false;
-  appendEvent(review, actor, "thread_status_changed", {
-    thread: thread.id,
-    status: thread.status,
-    path: thread.anchor.path,
-    title: thread.title,
-  });
+  issue.status = req.status;
+  issue.resolution = {
+    status: req.status,
+    body: req.resolution,
+    author: actor,
+    revision: latestRevisionOf(review).number,
+    at: new Date().toISOString(),
+  };
+  // A closed issue no longer awaits Claude, and closing it ends any thinking.
+  issue.awaitingClaude = false;
+  issue.claudeThinking = false;
+  appendEvent(review, actor, "issue_resolved", { ...issueRef(issue), status: issue.status, resolution: issue.resolution });
 
   await writeReview(storeDir, review);
-  return { thread: thread.id, status: thread.status };
+  return { issue: issue.id, resolution: issue.resolution };
+}
+
+export async function reopenIssue(storeDir: string, req: ReopenIssueRequest, actor: Actor): Promise<ReopenIssueResponse> {
+  const review = await resolveAndReadReview(storeDir, req.review);
+  assertWritable(review);
+  const issue = findIssueOrThrow(review, req.issue);
+  if (issue.status === "open") {
+    throw new ValidationError(`Issue "${issue.id}" is already open.`);
+  }
+
+  issue.status = "open";
+  issue.resolution = null;
+  // A user reopening an issue is asking for Claude again.
+  issue.awaitingClaude = actor === "user";
+  if (actor === "claude") issue.claudeThinking = false;
+  appendEvent(review, actor, "issue_reopened", issueRef(issue));
+
+  await writeReview(storeDir, review);
+  return { issue: issue.id, status: "open" };
+}
+
+// Rewrites a closed issue's resolution note in place; author and revision
+// move to whoever edited it and when, since the note now speaks for them.
+export async function editResolution(
+  storeDir: string,
+  req: EditResolutionRequest,
+  actor: Actor,
+): Promise<EditResolutionResponse> {
+  const review = await resolveAndReadReview(storeDir, req.review);
+  assertWritable(review);
+  const issue = findIssueOrThrow(review, req.issue);
+  if (!issue.resolution) {
+    throw new ValidationError(`Issue "${issue.id}" is open — resolve it with a note instead of editing one.`);
+  }
+
+  issue.resolution = { ...issue.resolution, body: req.body, author: actor, at: new Date().toISOString() };
+  appendEvent(review, actor, "resolution_edited", { ...issueRef(issue), resolution: issue.resolution });
+
+  await writeReview(storeDir, review);
+  return { issue: issue.id, resolution: issue.resolution };
+}
+
+// Ranks issues for display: listed ids get priorities 1..n in the given
+// order, every other issue follows in its existing order.
+export async function orderIssues(storeDir: string, req: OrderIssuesRequest, actor: Actor): Promise<OrderIssuesResponse> {
+  const review = await resolveAndReadReview(storeDir, req.review);
+  assertWritable(review);
+
+  const listed = req.issues.map((id) => findIssueOrThrow(review, id));
+  if (new Set(req.issues).size !== req.issues.length) {
+    throw new ValidationError("order_issues lists the same issue more than once.");
+  }
+  const rest = sortByPriority(review.issues.filter((i) => !listed.includes(i)));
+  const order = [...listed, ...rest];
+  order.forEach((issue, idx) => {
+    issue.priority = idx + 1;
+  });
+
+  appendEvent(review, actor, "issues_ordered", { order: order.map((i) => i.id) });
+  await writeReview(storeDir, review);
+  return { order: order.map((i) => i.id) };
+}
+
+// Ranked issues first by priority, then unranked ones; ties keep creation
+// order (ids are sequential, so array order is creation order).
+function sortByPriority(issues: StoredIssue[]): StoredIssue[] {
+  return [...issues].sort((a, b) => (a.priority ?? Infinity) - (b.priority ?? Infinity));
 }
 
 // Clears the "awaiting Claude" flag without adding a comment — for when the
-// user's message warrants no reply (design: Claude can dismiss it). No-op on
-// status, so the thread stays open/resolved as-is.
-export async function acknowledgeThread(
+// user's message warrants no reply. No-op on status.
+export async function acknowledgeIssue(
   storeDir: string,
-  req: AcknowledgeThreadRequest,
+  req: AcknowledgeIssueRequest,
   actor: Actor,
-): Promise<AcknowledgeThreadResponse> {
+): Promise<AcknowledgeIssueResponse> {
   const review = await resolveAndReadReview(storeDir, req.review);
   assertWritable(review);
-  const thread = findThreadOrThrow(review, req.thread);
+  const issue = findIssueOrThrow(review, req.issue);
 
-  thread.awaitingClaude = false;
-  thread.claudeThinking = false;
-  appendEvent(review, actor, "thread_attention_cleared", {
-    thread: thread.id,
-    path: thread.anchor.path,
-    title: thread.title,
-  });
+  issue.awaitingClaude = false;
+  issue.claudeThinking = false;
+  appendEvent(review, actor, "issue_attention_cleared", issueRef(issue));
 
   await writeReview(storeDir, review);
-  return { thread: thread.id, awaitingClaude: thread.awaitingClaude };
+  return { issue: issue.id, awaitingClaude: issue.awaitingClaude };
 }
 
-// One thread at a time: focusing a thread steals focus from every other.
-// Flip to false if parallel sessions/subagents ever work threads
+// One issue at a time: focusing an issue steals focus from every other.
+// Flip to false if parallel sessions/subagents ever work issues
 // concurrently — everything downstream already handles multiple flags.
 const SINGLE_FOCUS = true;
 
-// Claude declares the thread he's turning his attention to (design: the UI's
-// "Claude is thinking…" indicator). The flag ends when he replies, closes,
-// or acknowledges the thread — or focuses the next one.
-export async function focusThread(storeDir: string, req: FocusThreadRequest, actor: Actor): Promise<FocusThreadResponse> {
+// Claude declares the issue he's turning his attention to (the UI's "Claude
+// is working" indicator). The flag ends when he comments, resolves, or
+// acknowledges the issue — or focuses the next one.
+export async function focusIssue(storeDir: string, req: FocusIssueRequest, actor: Actor): Promise<FocusIssueResponse> {
   const review = await resolveAndReadReview(storeDir, req.review);
   assertWritable(review);
-  const thread = findThreadOrThrow(review, req.thread);
+  const issue = findIssueOrThrow(review, req.issue);
 
   const unfocused: string[] = [];
   if (SINGLE_FOCUS) {
-    for (const other of review.threads) {
-      if (other.id !== thread.id && other.claudeThinking) {
+    for (const other of review.issues) {
+      if (other.id !== issue.id && other.claudeThinking) {
         other.claudeThinking = false;
         unfocused.push(other.id);
       }
     }
   }
-  thread.claudeThinking = true;
-  appendEvent(review, actor, "thread_focused", {
-    thread: thread.id,
-    path: thread.anchor.path,
-    title: thread.title,
-    unfocused,
-  });
+  issue.claudeThinking = true;
+  appendEvent(review, actor, "issue_focused", { ...issueRef(issue), unfocused });
 
   await writeReview(storeDir, review);
-  return { thread: thread.id, claudeThinking: true, unfocused };
+  return { issue: issue.id, claudeThinking: true, unfocused };
 }
 
 export async function postNote(storeDir: string, req: PostNoteRequest, actor: Actor): Promise<PostNoteResponse> {
@@ -498,7 +562,7 @@ export async function getReviewEvents(storeDir: string, reviewIdOrTitle: string)
   return review.events;
 }
 
-// Captures a new immutable revision and re-anchors open threads (design doc
+// Captures a new immutable revision and re-anchors issue locations (design doc
 // §3: submit_revision). base/head/paths default to the previous revision's
 // values — WORKTREE is always re-captured fresh even when unchanged.
 // Submitting to a closed review reopens it implicitly, since submitting new
@@ -542,37 +606,41 @@ export async function submitRevision(
     appendEvent(review, actor, "review_reopened", {});
   }
 
-  const reanchored: { thread: string; line: number }[] = [];
+  const reanchored: { issue: string; path: string; line: number }[] = [];
   const outdated: string[] = [];
 
-  // Every thread is retried against the new revision, including ones already outdated: their
+  // Every location is retried against the new revision, including ones already outdated: their
   // currentAnchor still names the last revision where the content was found, and that blob is kept,
-  // so a later revision that restores the content re-anchors them. The `outdated` result lists only
-  // threads that became outdated on this submission, since that list is the caller's work queue.
-  for (const thread of review.threads) {
-    const wasOutdated = thread.anchorState === "outdated";
+  // so a later revision that restores the content re-anchors them. An issue joins `outdated` only
+  // when this submission leaves all of its locations outdated — that list is the caller's work queue,
+  // and an issue that can still be found somewhere hasn't been dealt with.
+  for (const issue of review.issues) {
+    const wasOutdated = issue.locations.every((l) => l.anchorState === "outdated");
 
-    const sourceRevision = review.revisions.find((r) => r.number === thread.currentAnchor.revision);
-    const newLine = sourceRevision ? findAnchorLine(sourceRevision, newRevision, thread.currentAnchor, review.blobs) : null;
+    for (const loc of issue.locations) {
+      const sourceRevision = review.revisions.find((r) => r.number === loc.currentAnchor.revision);
+      const newLine = sourceRevision ? findAnchorLine(sourceRevision, newRevision, loc.currentAnchor, review.blobs) : null;
 
-    if (newLine === null) {
-      if (!wasOutdated) {
-        thread.anchorState = "outdated";
-        outdated.push(thread.id);
+      if (newLine === null) {
+        loc.anchorState = "outdated";
+        continue;
       }
-      continue;
+
+      const span = loc.currentAnchor.endLine !== null ? loc.currentAnchor.endLine - loc.currentAnchor.line : null;
+      loc.currentAnchor = {
+        revision: newRevision.number,
+        path: loc.currentAnchor.path,
+        side: loc.currentAnchor.side,
+        line: newLine,
+        endLine: span !== null ? newLine + span : null,
+      };
+      loc.anchorState = "current";
+      reanchored.push({ issue: issue.id, path: loc.currentAnchor.path, line: newLine });
     }
 
-    const span = thread.currentAnchor.endLine !== null ? thread.currentAnchor.endLine - thread.currentAnchor.line : null;
-    thread.currentAnchor = {
-      revision: newRevision.number,
-      path: thread.currentAnchor.path,
-      side: thread.currentAnchor.side,
-      line: newLine,
-      endLine: span !== null ? newLine + span : null,
-    };
-    thread.anchorState = "current";
-    reanchored.push({ thread: thread.id, line: newLine });
+    if (!wasOutdated && issue.locations.every((l) => l.anchorState === "outdated")) {
+      outdated.push(issue.id);
+    }
   }
 
   appendEvent(review, actor, "revision_submitted", { revision: newRevision.number });

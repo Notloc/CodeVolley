@@ -1,17 +1,17 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../api.js";
 import { buildUnifiedRows, type UnifiedRow } from "../diffRows.js";
 import { parsePatch } from "../patchRows.js";
-import type { FileContent, RevisionFile, Severity, Side, Thread } from "../types.js";
-import { ThreadComposer } from "./ThreadComposer.js";
-import { ThreadPanel } from "./ThreadPanel.js";
+import type { FileContent, RevisionFile, Side } from "../types.js";
 
-interface ActiveComposer {
+// A line range to mark (an issue location shown in the diff drawer).
+export interface DiffHighlight {
   side: Side;
   line: number;
+  endLine: number | null;
 }
 
-// Unchanged lines this close to a change (or a comment) stay visible as
+// Unchanged lines this close to a change (or the highlight) stay visible as
 // context; longer runs between them get collapsed behind an expander.
 const CONTEXT = 3;
 // How many hidden lines each expander click reveals (shift-click reveals all).
@@ -27,33 +27,35 @@ export function DiffFile({
   reviewId,
   revisionNumber,
   file,
-  threads,
-  claudeWorking,
-  onChanged,
+  highlight,
+  expandAll = false,
+  onLineClick,
 }: {
   reviewId: string;
   revisionNumber: number;
   file: RevisionFile;
-  threads: Thread[];
-  claudeWorking: boolean;
-  onChanged: () => void;
+  // Marked, kept out of collapsed gaps, and scrolled into view once loaded.
+  highlight?: DiffHighlight;
+  // Show every line instead of changes plus context.
+  expandAll?: boolean;
+  // Clicking a line number — used to file an issue at that line.
+  onLineClick?: (side: Side, line: number) => void;
 }) {
   const [content, setContent] = useState<FileContent | null>(null);
-  const [composer, setComposer] = useState<ActiveComposer | null>(null);
+  const highlightRef = useRef<HTMLDivElement>(null);
   // Keyed by a gap's first row index (stable for a given file's diff).
   const [reveals, setReveals] = useState<Map<number, Reveal>>(new Map());
 
   // Refetch keyed on the file's content hash, not the revision number: a
   // submit_revision bumps the revision for every file, but only files whose
   // content actually changed should refetch/re-diff (and lose their expander
-  // and composer state). Falls back to the revision number for reviews
+  // state). Falls back to the revision number for reviews
   // persisted before the daemon computed hashes.
   const contentKey = file.contentHash ?? `rev-${revisionNumber}`;
   const latestRevision = useRef(revisionNumber);
   latestRevision.current = revisionNumber;
   useEffect(() => {
     setContent(null);
-    setComposer(null);
     setReveals(new Map());
     api.getFileContent(reviewId, latestRevision.current, file.path).then(setContent);
   }, [reviewId, file.path, contentKey]);
@@ -89,36 +91,21 @@ export function DiffFile({
     });
   }
 
+  // Bring the highlighted lines to the middle of the scroll area once the diff
+  // is drawn (and again when the target or mode changes).
+  useEffect(() => {
+    highlightRef.current?.scrollIntoView({ block: "center" });
+  }, [content, highlight?.side, highlight?.line, expandAll]);
+
   if (file.status === "binary") {
     return <div className="diff-file binary-file">Binary file changed — no diff available.</div>;
   }
   if (!content) return <div className="diff-file loading">Loading diff…</div>;
 
-  // Only threads anchored (successfully, non-outdated) to the revision
-  // currently on screen can be placed inline at a real line in `rows` —
-  // anything else (outdated, or last matched against an older revision) is
-  // surfaced by the file header's outdated badge + modal instead.
-  const inlineThreads = threads.filter((t) => t.anchorState === "current" && t.currentAnchor.revision === revisionNumber);
-
-  function threadsAt(row: UnifiedRow): Thread[] {
-    return inlineThreads.filter(
-      (t) =>
-        (t.currentAnchor.side === "NEW" && row.newLine !== null && t.currentAnchor.line === row.newLine) ||
-        (t.currentAnchor.side === "OLD" && row.oldLine !== null && t.currentAnchor.line === row.oldLine),
-    );
-  }
-
-  async function submitThread(side: Side, line: number, input: { severity: Severity; title: string; body: string }) {
-    await api.createThread(reviewId, { path: file.path, line, side, ...input });
-    setComposer(null);
-    onChanged();
-  }
-
-  function isComposerAt(row: UnifiedRow): boolean {
-    return (
-      !!composer &&
-      ((composer.side === "NEW" && composer.line === row.newLine) || (composer.side === "OLD" && composer.line === row.oldLine))
-    );
+  function isHighlighted(row: UnifiedRow): boolean {
+    if (!highlight) return false;
+    const n = highlight.side === "NEW" ? row.newLine : row.oldLine;
+    return n !== null && n >= highlight.line && n <= (highlight.endLine ?? highlight.line);
   }
 
   // Three item kinds: a rendered row; an expandable "gap" (full-content files,
@@ -142,9 +129,9 @@ export function DiffFile({
     const tail = (content.oldLines ?? parsed.endOldLine) - parsed.endOldLine;
     if (tail > 0) items.push({ kind: "staticgap", key: rows.length, count: tail });
   } else {
-    // A row "anchors" visible context if it's a change, carries a comment, or is
-    // the open composer target — never collapse those or their surrounding lines.
-    const anchored = rows.map((row) => row.kind !== "unchanged" || threadsAt(row).length > 0 || isComposerAt(row));
+    // A row "anchors" visible context if it's a change or highlighted — never
+    // collapse those or their surrounding lines.
+    const anchored = rows.map((row) => expandAll || row.kind !== "unchanged" || isHighlighted(row));
     const keep = rows.map((_, i) => {
       for (let j = Math.max(0, i - CONTEXT); j <= Math.min(rows.length - 1, i + CONTEXT); j++) {
         if (anchored[j]) return true;
@@ -180,39 +167,31 @@ export function DiffFile({
     }
   }
 
+  // The first highlighted row carries the scroll target.
+  const firstHighlighted = rows.findIndex(isHighlighted);
+
   function renderRow(i: number) {
     const row = rows[i];
-    const rowThreads = threadsAt(row);
+    const lineClick = (side: Side, line: number | null) => () => {
+      if (onLineClick && line !== null) onLineClick(side, line);
+    };
     return (
-      <Fragment key={i}>
-        <div className={`diff-row kind-${row.kind}`}>
-          <div className="line-no old" onClick={() => row.oldLine !== null && setComposer({ side: "OLD", line: row.oldLine })}>
-            {row.oldLine ?? ""}
-          </div>
-          <div className="line-no new" onClick={() => row.newLine !== null && setComposer({ side: "NEW", line: row.newLine })}>
-            {row.newLine ?? ""}
-          </div>
-          <div className="line-sign">{row.kind === "added" ? "+" : row.kind === "removed" ? "-" : ""}</div>
-          <div className="line-text">
-            <span>{row.text}</span>
-          </div>
+      <div
+        key={i}
+        ref={i === firstHighlighted ? highlightRef : undefined}
+        className={`diff-row kind-${row.kind}${isHighlighted(row) ? " highlighted" : ""}`}
+      >
+        <div className={`line-no old${onLineClick ? " clickable" : ""}`} onClick={lineClick("OLD", row.oldLine)}>
+          {row.oldLine ?? ""}
         </div>
-        {isComposerAt(row) && composer && (
-          <div className="full-row">
-            <div className={`pinned composer-row-wrapper kind-${row.kind}`}>
-              <ThreadComposer onCancel={() => setComposer(null)} onSubmit={(input) => submitThread(composer.side, composer.line, input)} />
-            </div>
-          </div>
-        )}
-        {rowThreads.map((t) => (
-          // The id is the Overview tab's jump target for this thread.
-          <div key={t.id} id={`thread-${t.id}`} className="full-row">
-            <div className={`pinned thread-row kind-${row.kind}`}>
-              <ThreadPanel reviewId={reviewId} thread={t} claudeWorking={claudeWorking} onChanged={onChanged} />
-            </div>
-          </div>
-        ))}
-      </Fragment>
+        <div className={`line-no new${onLineClick ? " clickable" : ""}`} onClick={lineClick("NEW", row.newLine)}>
+          {row.newLine ?? ""}
+        </div>
+        <div className="line-sign">{row.kind === "added" ? "+" : row.kind === "removed" ? "-" : ""}</div>
+        <div className="line-text">
+          <span>{row.text}</span>
+        </div>
+      </div>
     );
   }
 
