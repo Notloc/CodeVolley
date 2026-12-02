@@ -71,6 +71,7 @@ export function statsFor(review: StoredReview): ReviewStats {
 
   return {
     updatedAt: review.events.at(-1)?.createdAt ?? review.createdAt,
+    completedAt: review.status === "complete" ? (last(review.events, (e) => e.type === "review_completed")?.createdAt ?? null) : null,
     closedAt: review.status === "closed" ? (lastClose?.createdAt ?? review.events.at(-1)?.createdAt ?? review.createdAt) : null,
     revisions: review.revisions.length,
     files: review.revisions.at(-1)?.files.length ?? 0,

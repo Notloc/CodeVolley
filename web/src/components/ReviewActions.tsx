@@ -23,6 +23,16 @@ export function ReviewActions({
 
   const latestProgress = [...notes].reverse().find((n) => n.kind === "progress");
 
+  async function run(fn: () => Promise<unknown>) {
+    setBusy(true);
+    try {
+      await fn();
+    } finally {
+      setBusy(false);
+      onChanged();
+    }
+  }
+
   return (
     <div className="review-actions">
       <div className="presence-line">
@@ -31,41 +41,48 @@ export function ReviewActions({
             <IssueRefText>{latestProgress.body}</IssueRefText>
           </span>
         )}
-        {status === "open" && listening !== null && (
+        {status !== "closed" && listening !== null && (
           <span className={`presence-indicator ${listening ? "listening" : "working"}`}>
             {listening ? "Claude is listening" : "Claude is working"}
           </span>
         )}
       </div>
 
-      {status === "open" && (
+      {status !== "closed" && (
         <>
           <div className="note-composer">
             <textarea placeholder="Note to Claude (steering directive)…" value={noteBody} onChange={(e) => setNoteBody(e.target.value)} rows={2} />
             <div className="composer-actions">
               <button
                 disabled={busy || noteBody.trim().length === 0}
-                onClick={async () => {
-                  setBusy(true);
-                  await api.postNote(reviewId, "note", noteBody.trim());
-                  setBusy(false);
-                  setNoteBody("");
-                  onChanged();
-                }}
+                onClick={() =>
+                  run(async () => {
+                    await api.postNote(reviewId, "note", noteBody.trim());
+                    setNoteBody("");
+                  })
+                }
               >
                 Post note
               </button>
-              <button
-                disabled={busy}
-                onClick={async () => {
-                  setBusy(true);
-                  await api.markDone(reviewId);
-                  setBusy(false);
-                  onChanged();
-                }}
-              >
-                Done for now
-              </button>
+              {status === "open" && (
+                <>
+                  <button disabled={busy} onClick={() => run(() => api.markDone(reviewId))}>
+                    Done for now
+                  </button>
+                  <button
+                    disabled={busy}
+                    title="Reviewing is done; the changes are ready to land on the real branch"
+                    onClick={() => run(() => api.completeReview(reviewId))}
+                  >
+                    Mark complete
+                  </button>
+                </>
+              )}
+              {status === "complete" && (
+                <button disabled={busy} onClick={() => run(() => api.reopenReview(reviewId))}>
+                  Reopen
+                </button>
+              )}
               <button disabled={busy} onClick={() => setShowClose((s) => !s)}>
                 Close review
               </button>
@@ -78,13 +95,12 @@ export function ReviewActions({
               <div className="composer-actions">
                 <button
                   disabled={busy}
-                  onClick={async () => {
-                    setBusy(true);
-                    await api.closeReview(reviewId, summary.trim() || undefined);
-                    setBusy(false);
-                    setShowClose(false);
-                    onChanged();
-                  }}
+                  onClick={() =>
+                    run(async () => {
+                      await api.closeReview(reviewId, summary.trim() || undefined);
+                      setShowClose(false);
+                    })
+                  }
                 >
                   Confirm close
                 </button>

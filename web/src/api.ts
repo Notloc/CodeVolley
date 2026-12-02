@@ -97,6 +97,10 @@ export function closeReview(reviewId: string, summary?: string): Promise<{ revie
   return request(`/api/reviews/${encodeURIComponent(reviewId)}/close`, jsonPost(summary ? { summary } : {}));
 }
 
+export function completeReview(reviewId: string): Promise<{ review: string; status: "complete" }> {
+  return request(`/api/reviews/${encodeURIComponent(reviewId)}/complete`, jsonPost({}));
+}
+
 export function reopenReview(reviewId: string): Promise<{ review: string; status: "open" }> {
   return request(`/api/reviews/${encodeURIComponent(reviewId)}/reopen`, jsonPost({}));
 }
@@ -129,6 +133,7 @@ export function subscribeToReviewStream(reviewId: string, after: number, onEvent
     "note_added",
     "revision_submitted",
     "user_done",
+    "review_completed",
     "review_closed",
     "review_reopened",
   ];

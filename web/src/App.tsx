@@ -160,7 +160,7 @@ function ReviewView({ id }: { id: string }) {
 
   // Presence isn't pushed over SSE — poll it while the review is open.
   useEffect(() => {
-    if (!review || review.status !== "open") {
+    if (!review || review.status === "closed") {
       setListening(null);
       setOnline(false);
       return;
@@ -274,7 +274,7 @@ function ReviewView({ id }: { id: string }) {
 
   // Claude is actively working this review (online session, not parked in a
   // wait) — drives the "Claude is working" indicator on his focused issue.
-  const claudeWorking = review.status === "open" && online && listening === false;
+  const claudeWorking = review.status !== "closed" && online && listening === false;
   const root = review.checkout ?? repoRoot;
 
   const scrollToFile = (path: string) => {
@@ -326,6 +326,12 @@ function ReviewView({ id }: { id: string }) {
           </p>
 
           <ReviewActions reviewId={id} status={review.status} notes={review.notes} listening={listening} onChanged={refresh} />
+
+          {review.status === "complete" && (
+            <div className="closed-banner complete-banner">
+              Review complete — the changes are ready to land on the real branch. Close it once they have.
+            </div>
+          )}
 
           {review.status === "closed" && (
             <div className="closed-banner">

@@ -13,7 +13,10 @@ export type IssueStatus = z.infer<typeof IssueStatusSchema>;
 export const ResolutionStatusSchema = z.enum(["resolved", "wontfix"]);
 export type ResolutionStatus = z.infer<typeof ResolutionStatusSchema>;
 
-export const ReviewStatusSchema = z.enum(["open", "closed"]);
+// open → complete (the user is done reviewing; the changes are ready to land
+// on the real branch) → closed (landed or abandoned). Any state can be
+// reopened, and open can close directly.
+export const ReviewStatusSchema = z.enum(["open", "complete", "closed"]);
 export type ReviewStatus = z.infer<typeof ReviewStatusSchema>;
 
 export const SideSchema = z.enum(["NEW", "OLD"]);
@@ -43,6 +46,7 @@ export const EventTypeSchema = z.enum([
   "note_added",
   "revision_submitted",
   "user_done",
+  "review_completed",
   "review_closed",
   "review_reopened",
 ]);

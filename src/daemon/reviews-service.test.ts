@@ -8,6 +8,7 @@ import { readReview } from "./persistence.js";
 import {
   addComment,
   closeReview,
+  completeReview,
   createIssue,
   createReview,
   editResolution,
@@ -15,6 +16,7 @@ import {
   listReviews,
   orderIssues,
   reopenIssue,
+  reopenReview,
   resolveIssue,
   submitRevision,
 } from "./reviews-service.js";
@@ -217,5 +219,40 @@ describe("closeReview / listReviews", () => {
     await closeReview(storeDir, { review }, "user");
     [entry] = await listReviews(storeDir);
     expect(entry.stats?.headline).toBeNull();
+  });
+});
+
+describe("completeReview", () => {
+  it("moves open → complete → closed, recording completedAt", async () => {
+    await completeReview(storeDir, { review }, "user");
+    let [entry] = await listReviews(storeDir);
+    expect(entry.status).toBe("complete");
+    expect(entry.stats?.completedAt).toBe((await stored()).events.at(-1)!.createdAt);
+    expect((await stored()).events.at(-1)).toMatchObject({ type: "review_completed", actor: "user" });
+
+    // Re-completing is a no-op: no duplicate event.
+    const seq = (await stored()).lastSeq;
+    await completeReview(storeDir, { review }, "claude");
+    expect((await stored()).lastSeq).toBe(seq);
+
+    await closeReview(storeDir, { review }, "claude");
+    [entry] = await listReviews(storeDir);
+    expect(entry.status).toBe("closed");
+    expect(entry.stats?.completedAt).toBeNull();
+  });
+
+  it("stays writable, and a new revision reopens it", async () => {
+    await completeReview(storeDir, { review }, "user");
+    await createIssue(storeDir, { review, severity: "nit", summary: "late", detail: "", locations: [{ path: "a.ts", line: 1 }] }, "user");
+    await submitRevision(storeDir, { review, message: "more" }, "claude");
+    expect((await stored()).status).toBe("open");
+  });
+
+  it("rejects completing a closed review until it is reopened", async () => {
+    await closeReview(storeDir, { review }, "user");
+    await expect(completeReview(storeDir, { review }, "user")).rejects.toThrow();
+    await reopenReview(storeDir, { review }, "user");
+    await completeReview(storeDir, { review }, "user");
+    expect((await stored()).status).toBe("complete");
   });
 });

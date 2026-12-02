@@ -5,7 +5,7 @@ import type { ReviewStats, ReviewSummary, Severity } from "../types.js";
 
 const SEVERITIES: Severity[] = ["issue", "suggestion", "question", "nit"];
 
-type Tab = "open" | "closed";
+type Tab = "active" | "closed";
 type Range = "7d" | "30d" | "90d" | "all" | "custom";
 const RANGE_DAYS: Record<Exclude<Range, "all" | "custom">, number> = { "7d": 7, "30d": 30, "90d": 90 };
 
@@ -28,7 +28,7 @@ const dayStart = (d: string) => new Date(`${d}T00:00:00`).getTime();
 const dayEnd = (d: string) => new Date(`${d}T23:59:59.999`).getTime();
 
 function initialTab(): Tab {
-  return new URLSearchParams(window.location.search).get("tab") === "closed" ? "closed" : "open";
+  return new URLSearchParams(window.location.search).get("tab") === "closed" ? "closed" : "active";
 }
 
 export function Overview() {
@@ -91,6 +91,7 @@ export function Overview() {
     }
   }
 
+  const complete = (r: ReviewSummary) => act(r, () => api.completeReview(r.id));
   const close = (r: ReviewSummary) =>
     act(r, async () => {
       await api.closeReview(r.id);
@@ -103,6 +104,14 @@ export function Overview() {
     });
 
   const open = useMemo(() => (reviews ?? []).filter((r) => r.status === "open"), [reviews]);
+  // Oldest completion first: the queue of changes waiting to land.
+  const completed = useMemo(
+    () =>
+      (reviews ?? [])
+        .filter((r) => r.status === "complete")
+        .sort((a, b) => (a.stats?.completedAt ?? "").localeCompare(b.stats?.completedAt ?? "")),
+    [reviews],
+  );
   const closedAll = useMemo(
     () =>
       (reviews ?? [])
@@ -135,14 +144,14 @@ export function Overview() {
     <div className="overview">
       <div className="overview-head">
         <div className="seg">
-          <button className={tab === "open" ? "on" : ""} onClick={() => setTab("open")}>
-            Open <span className="n">{open.length}</span>
+          <button className={tab === "active" ? "on" : ""} onClick={() => setTab("active")}>
+            Active <span className="n">{open.length + completed.length}</span>
           </button>
           <button className={tab === "closed" ? "on" : ""} onClick={() => setTab("closed")}>
             Closed <span className="n">{closedAll.length}</span>
           </button>
         </div>
-        {tab === "open" && open.length > 0 && (
+        {tab === "active" && open.length > 0 && (
           <span className="overview-sum">
             {needsYou > 0 ? (
               <>
@@ -175,16 +184,33 @@ export function Overview() {
 
       {error && <div className="error">{error}</div>}
 
-      {tab === "open" &&
-        (open.length === 0 ? (
-          <p className="empty">No open reviews. Claude starts one with create_review.</p>
-        ) : (
+      {tab === "active" && open.length === 0 && completed.length === 0 && (
+        <p className="empty">No open reviews. Claude starts one with create_review.</p>
+      )}
+
+      {tab === "active" && open.length > 0 && (
+        <section className="bucket">
+          {completed.length > 0 && <h2 className="bucket-title">In review</h2>}
           <div className="review-cards">
             {open.map((r) => (
-              <ReviewCard key={r.id} review={r} busy={busy.has(r.id)} onClose={() => close(r)} />
+              <ReviewCard key={r.id} review={r} busy={busy.has(r.id)} onComplete={() => complete(r)} onClose={() => close(r)} />
             ))}
           </div>
-        ))}
+        </section>
+      )}
+
+      {tab === "active" && completed.length > 0 && (
+        <section className="bucket">
+          <h2 className="bucket-title">
+            Complete <span className="bucket-hint">ready to land on the real branch</span>
+          </h2>
+          <div className="review-cards">
+            {completed.map((r) => (
+              <ReviewCard key={r.id} review={r} busy={busy.has(r.id)} onReopen={() => reopen(r)} onClose={() => close(r)} />
+            ))}
+          </div>
+        </section>
+      )}
 
       {tab === "closed" &&
         (closed.length === 0 ? (
@@ -216,30 +242,36 @@ function closedAt(r: ReviewSummary): string {
 function ReviewCard({
   review: r,
   busy,
+  onComplete,
   onClose,
   onReopen,
 }: {
   review: ReviewSummary;
   busy: boolean;
+  onComplete?: () => void;
   onClose?: () => void;
   onReopen?: () => void;
 }) {
   const s = r.stats;
   const isOpen = r.status === "open";
-  const presence = !isOpen ? null : r.listening ? "listening" : r.online && s?.claudeThinking ? "working" : null;
+  const isComplete = r.status === "complete";
+  const presence = r.status === "closed" ? null : r.listening ? "listening" : r.online && s?.claudeThinking ? "working" : null;
   const attention = isOpen && s ? (s.issues.needsYou > 0 ? "you" : s.issues.awaitingClaude > 0 ? "claude" : null) : null;
 
   return (
-    <article className={`review-card${isOpen ? "" : " closed"}${attention === "you" ? " needs-you" : ""}`}>
+    <article className={`review-card status-${r.status}${attention === "you" ? " needs-you" : ""}`}>
       <header className="rc-head">
         <a className="rc-title" href={`/review/${encodeURIComponent(r.id)}`}>
           {r.title}
         </a>
-        {presence && (
-          <span className={`rc-presence ${presence}`} title={presence === "listening" ? "Claude is listening" : "Claude is working"}>
-            {presence === "listening" ? "Listening" : "Working"}
-          </span>
-        )}
+        <span className="rc-badges">
+          {presence && (
+            <span className={`rc-presence ${presence}`} title={presence === "listening" ? "Claude is listening" : "Claude is working"}>
+              {presence === "listening" ? "Listening" : "Working"}
+            </span>
+          )}
+          <span className={`status status-${r.status} rc-status`}>{r.status}</span>
+        </span>
       </header>
 
       <div className="rc-meta">
@@ -253,8 +285,12 @@ function ReviewCard({
             rev {s.revisions} · {s.files} file{s.files === 1 ? "" : "s"}
           </span>
         )}
-        <span title={new Date((isOpen ? s?.updatedAt : closedAt(r)) ?? r.createdAt).toLocaleString()}>
-          {isOpen ? `active ${timeAgo(s?.updatedAt ?? r.createdAt)}` : `closed ${shortDate(closedAt(r))}`}
+        <span title={new Date((isOpen ? s?.updatedAt : isComplete ? s?.completedAt : closedAt(r)) ?? r.createdAt).toLocaleString()}>
+          {isOpen
+            ? `active ${timeAgo(s?.updatedAt ?? r.createdAt)}`
+            : isComplete
+              ? `completed ${timeAgo(s?.completedAt ?? s?.updatedAt ?? r.createdAt)}`
+              : `closed ${shortDate(closedAt(r))}`}
         </span>
       </div>
 
@@ -280,14 +316,19 @@ function ReviewCard({
       {s?.headline && <p className="rc-headline">{s.headline}</p>}
 
       <footer className="rc-foot">
-        {onClose && (
-          <button className="btn" disabled={busy} onClick={onClose} title="Close this review (no summary needed)">
-            Close
+        {onComplete && (
+          <button className="btn" disabled={busy} onClick={onComplete} title="Reviewing is done; the changes are ready to land">
+            Complete
           </button>
         )}
         {onReopen && (
           <button className="btn" disabled={busy} onClick={onReopen}>
             Reopen
+          </button>
+        )}
+        {onClose && (
+          <button className="btn" disabled={busy} onClick={onClose} title="Close this review (no summary needed)">
+            Close
           </button>
         )}
       </footer>

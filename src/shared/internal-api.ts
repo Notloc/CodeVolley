@@ -38,6 +38,8 @@ export type WorkspaceConfig = z.infer<typeof WorkspaceConfigSchema>;
 export const ReviewStatsSchema = z.object({
   // Last event (or creation) time; closedAt is when it was last closed.
   updatedAt: z.string(),
+  // When it entered its current complete / closed state, else null.
+  completedAt: z.string().nullable().default(null),
   closedAt: z.string().nullable(),
   revisions: z.number().int().nonnegative(),
   files: z.number().int().nonnegative(),
@@ -236,6 +238,14 @@ export type CloseReviewRequest = z.infer<typeof CloseReviewRequestSchema>;
 
 export const CloseReviewResponseSchema = z.object({ review: z.string(), status: z.literal("closed") });
 export type CloseReviewResponse = z.infer<typeof CloseReviewResponseSchema>;
+
+export const CompleteReviewRequestSchema = z.object({
+  review: z.string().min(1),
+});
+export type CompleteReviewRequest = z.infer<typeof CompleteReviewRequestSchema>;
+
+export const CompleteReviewResponseSchema = z.object({ review: z.string(), status: z.literal("complete") });
+export type CompleteReviewResponse = z.infer<typeof CompleteReviewResponseSchema>;
 
 export const ReopenReviewRequestSchema = z.object({
   review: z.string().min(1),

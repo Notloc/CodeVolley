@@ -28,6 +28,8 @@ import {
   type PostNoteResponse,
   type ReopenIssueRequest,
   type ReopenIssueResponse,
+  type CompleteReviewRequest,
+  type CompleteReviewResponse,
   type ReopenReviewRequest,
   type ReopenReviewResponse,
   type ResolveIssueRequest,
@@ -507,6 +509,19 @@ export async function closeReview(storeDir: string, req: CloseReviewRequest, act
   return { review: review.id, status: "closed" };
 }
 
+// Marks the review done and its changes ready to land. Closed reviews must be
+// reopened first; completing an already-complete review is a no-op.
+export async function completeReview(storeDir: string, req: CompleteReviewRequest, actor: Actor): Promise<CompleteReviewResponse> {
+  const review = await resolveAndReadReview(storeDir, req.review);
+  assertWritable(review);
+  if (review.status !== "complete") {
+    review.status = "complete";
+    appendEvent(review, actor, "review_completed", {});
+    await writeReview(storeDir, review);
+  }
+  return { review: review.id, status: "complete" };
+}
+
 export async function reopenReview(storeDir: string, req: ReopenReviewRequest, actor: Actor): Promise<ReopenReviewResponse> {
   const review = await resolveAndReadReview(storeDir, req.review);
 
@@ -609,7 +624,8 @@ export async function submitRevision(
   };
   review.revisions.push(newRevision);
 
-  if (review.status === "closed") {
+  // New work reopens a complete or closed review.
+  if (review.status !== "open") {
     review.status = "open";
     appendEvent(review, actor, "review_reopened", {});
   }

@@ -7,6 +7,7 @@ import {
   AcknowledgeIssueRequestSchema,
   AddCommentRequestSchema,
   CloseReviewRequestSchema,
+  CompleteReviewRequestSchema,
   CreateIssueRequestSchema,
   CreateReviewRequestSchema,
   EditCommentRequestSchema,
@@ -29,6 +30,7 @@ import {
   acknowledgeIssue,
   addComment,
   closeReview,
+  completeReview,
   createIssue,
   createReview,
   editComment,
@@ -203,6 +205,12 @@ function registerReviewWriteRoutes(app: Hono, storeDir: string, prefix: string, 
     const parsed = CloseReviewRequestSchema.safeParse({ ...(await c.req.json()), review: c.req.param("idOrTitle") });
     if (!parsed.success) return c.json({ error: parsed.error.message }, 400);
     return handled(c, () => closeReview(storeDir, parsed.data, actor));
+  });
+
+  app.post(`${prefix}/reviews/:idOrTitle/complete`, async (c) => {
+    const parsed = CompleteReviewRequestSchema.safeParse({ review: c.req.param("idOrTitle") });
+    if (!parsed.success) return c.json({ error: parsed.error.message }, 400);
+    return handled(c, () => completeReview(storeDir, parsed.data, actor));
   });
 
   app.post(`${prefix}/reviews/:idOrTitle/reopen`, async (c) => {

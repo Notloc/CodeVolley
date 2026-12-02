@@ -38,6 +38,26 @@ server.registerTool(
 );
 
 server.registerTool(
+  "list_reviews",
+  {
+    description:
+      "List the repository's reviews with a summary of each: status, the checkout (main or worktree path) it was captured from, issue counts, and when it was completed or closed. Use it to find `complete` reviews whose changes are waiting to land.",
+    inputSchema: {
+      status: z.array(z.enum(["open", "complete", "closed"])).optional().describe("Only reviews in these states (default: open and complete)"),
+    },
+  },
+  async (args) => {
+    try {
+      const want = new Set(args.status ?? ["open", "complete"]);
+      const result = (await daemon.listReviews()).filter((r) => want.has(r.status));
+      return { content: [{ type: "text" as const, text: JSON.stringify(result) }] };
+    } catch (err) {
+      return toToolError(err);
+    }
+  },
+);
+
+server.registerTool(
   "get_review",
   {
     description: "Full state snapshot of a review — the resume/recovery tool.",
@@ -234,9 +254,28 @@ server.registerTool(
 );
 
 server.registerTool(
+  "complete_review",
+  {
+    description:
+      "Mark a review complete: reviewing is done and its changes are ready to land on the real branch. Use when the user says so in chat (the UI has its own button). Landing the changes, then close_review, is the next step.",
+    inputSchema: {
+      review: z.string(),
+    },
+  },
+  async (args) => {
+    try {
+      const result = await daemon.completeReview(args);
+      return { content: [{ type: "text" as const, text: JSON.stringify(result) }] };
+    } catch (err) {
+      return toToolError(err);
+    }
+  },
+);
+
+server.registerTool(
   "reopen_review",
   {
-    description: "Explicitly reopen a closed review without submitting a new revision.",
+    description: "Explicitly reopen a complete or closed review without submitting a new revision.",
     inputSchema: {
       review: z.string(),
     },

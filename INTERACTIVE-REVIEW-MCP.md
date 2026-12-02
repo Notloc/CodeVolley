@@ -51,7 +51,7 @@ Shapes below are the tool-facing JSON contract. Internal storage is the implemen
 {
   "id": "rv-a3f8",
   "title": "ticket-27514 MSAPR module review",
-  "status": "open",              // open | closed
+  "status": "open",              // open | complete | closed
   "createdAt": "…",
   "url": "http://localhost:4877/review/rv-a3f8",
   "revisions": [ /* Revision, ascending */ ],
@@ -146,7 +146,7 @@ Locations may point at **any line of any file present in the revision** (either 
 { "seq": 43, "createdAt": "…", "actor": "user", "type": "comment_added", "payload": { /* see §4 */ } }
 ```
 
-Types: `issue_created`, `comment_added`, `comment_edited`, `issue_resolved`, `issue_reopened`, `resolution_edited`, `issues_ordered`, `issue_attention_cleared`, `issue_focused`, `note_added`, `revision_submitted`, `user_done`, `review_closed`, `review_reopened`. Every state change appends an event, whichever side caused it.
+Types: `issue_created`, `comment_added`, `comment_edited`, `issue_resolved`, `issue_reopened`, `resolution_edited`, `issues_ordered`, `issue_attention_cleared`, `issue_focused`, `note_added`, `revision_submitted`, `user_done`, `review_completed`, `review_closed`, `review_reopened`. Every state change appends an event, whichever side caused it.
 
 ---
 
@@ -188,7 +188,7 @@ Capture a new immutable revision and re-anchor every issue's locations.
 }
 ```
 
-Submitting to a `closed` review reopens it (logged as an event).
+Submitting to a `complete` or `closed` review reopens it (logged as an event).
 
 **Re-anchoring (behavioral contract, implementation free):** for every location of every issue — including locations already `outdated`, retried from the last revision they were found in — locate the line in the new revision by exact line-content match with surrounding-context corroboration (git-apply-style fuzz is the right mental model). Unambiguous match → update `currentAnchor`, `anchorState: current`. No match or ambiguous → `anchorState: outdated`; the location keeps its last good `currentAnchor`. An issue appears in `outdated` only when this submission leaves **all** of its locations outdated — an issue still found somewhere hasn't been dealt with. After a fix pass, that list tells Claude which issues to re-verify and resolve.
 
@@ -318,9 +318,27 @@ Sets status `closed`, posting the summary (when given) as a `summary` note. The 
 
 While a review is `closed`, every issue tool and `post_note` are rejected (§6) — the caller must `reopen_review` first. `submit_revision` remains the sole exception: submitting new work is itself an unambiguous signal to reopen, so it does so implicitly (§3, `submit_revision`).
 
+### `complete_review`
+
+```jsonc
+// params
+{ "review": "rv-a3f8" }
+```
+
+Sets status `complete`: reviewing is done and the changes are ready to land on the real branch. The review lifecycle is **open → complete → closed**: whoever lands the changes (usually the session that ran the review, or an agent coordinating several) stages them from the review's checkout onto the real branch, then calls `close_review`. A complete review stays writable — comments and notes still work — and `submit_revision` reopens it. The user can mark a review complete from the review page or the overview (event `review_completed`, actor `user`). Completing a closed review is rejected; reopen it first.
+
+### `list_reviews`
+
+```jsonc
+// params
+{ "status": ["complete"] }   // optional; default ["open", "complete"]
+```
+
+Every review in the repository (across all its worktrees), newest first, each with its `checkout` path and a stats summary (issue counts, `completedAt`, `closedAt`). An agent coordinating several reviews uses it to find `complete` ones waiting to land.
+
 ### `reopen_review`
 
-Explicitly reopen a closed review without submitting a new revision.
+Explicitly reopen a complete or closed review without submitting a new revision.
 
 ```jsonc
 // params
@@ -345,9 +363,10 @@ Payloads carry enough context that Claude can usually act **without** a follow-u
 | `issue_focused` / `issue_attention_cleared` | `{ "issue": "t-4", "summary": "…" }` (focus adds `unfocused`). |
 | `note_added` | The Note. User-authored notes are directives — Claude should treat them as steering input. |
 | `revision_submitted` | `{ "revision": 2 }` (Claude-actor only; excluded from the user-filtered stream). |
-| `user_done` | `{}` — the user clicked "Done for now". Signals Claude to exit the wait loop and wrap up (address anything outstanding, then `close_review` or summarize in chat). |
+| `user_done` | `{}` — the user clicked "Done for now". Signals Claude to exit the wait loop and wrap up (address anything outstanding, summarize in chat). The review stays open; it closes once it is complete and landed. |
+| `review_completed` | `{}` — the review is done and its changes are ready to land: stage them onto the real branch, then `close_review`. |
 | `review_closed` | `{ "summary": "…" \| null }` |
-| `review_reopened` | `{}` — emitted both by explicit `reopen_review` and by `submit_revision`'s implicit reopen (alongside `revision_submitted`). |
+| `review_reopened` | `{}` — emitted both by explicit `reopen_review` and by `submit_revision`'s implicit reopen of a complete or closed review (alongside `revision_submitted`). |
 
 ---
 

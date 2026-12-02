@@ -147,6 +147,7 @@ h1 {
 /* Scoped to the pill so it can't tint anything else carrying a status-<x>
    class. */
 .status.status-open { color: var(--settled); }
+.status.status-complete { color: var(--you); }
 .status.status-closed { color: var(--text-muted); }
 
 .collapse-caret {
@@ -210,7 +211,11 @@ h1 {
 }
 .review-card:hover { border-color: var(--faint); }
 .review-card.needs-you { border-left: 3px solid var(--you); }
-.review-card.closed { box-shadow: none; background: color-mix(in srgb, var(--sheet) 55%, transparent); }
+.review-card.status-closed { box-shadow: none; background: color-mix(in srgb, var(--sheet) 55%, transparent); }
+.review-card.status-complete { border-color: color-mix(in srgb, var(--you) 45%, var(--line)); }
+.bucket + .bucket { margin-top: 2rem; }
+.bucket-title { font-size: 0.95rem; font-weight: 600; margin: 0 0 0.75rem; color: var(--ink); }
+.bucket-hint { font-weight: 400; color: var(--muted); font-size: 0.85rem; margin-left: 0.4rem; }
 .rc-head { display: flex; align-items: flex-start; gap: 0.6rem; }
 .rc-title {
   flex: 1;
@@ -224,6 +229,8 @@ h1 {
 /* The whole card is the link; buttons sit above the stretched hit area. */
 .rc-title::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
 .rc-foot button, .rc-presence { position: relative; z-index: 1; }
+.rc-badges { flex-shrink: 0; display: inline-flex; align-items: center; gap: 0.4rem; margin-top: 0.15rem; }
+.rc-status { font-size: 0.68rem; padding: 0.05rem 0.45rem; letter-spacing: 0.02em; }
 .rc-presence {
   flex-shrink: 0;
   font-size: 0.72rem;
@@ -780,6 +787,7 @@ select.ghost option { background: var(--sheet); color: var(--ink); }
 .sub-meta .mono { color: var(--ink); }
 .review-actions { border-radius: 12px; background: var(--sheet); border-color: var(--line); }
 .closed-banner { margin: 0 0 1rem; border-radius: 12px; }
+.complete-banner { border-color: color-mix(in srgb, var(--you) 45%, var(--line)); }
 .review-tabs { margin-top: 1.25rem; }
 
 /* Progress strip: one ball per issue, in list order. */
