@@ -14,6 +14,7 @@ import {
   editResolution,
   focusIssue,
   listReviews,
+  markReopened,
   orderIssues,
   reopenIssue,
   reopenReview,
@@ -254,5 +255,31 @@ describe("completeReview", () => {
     await reopenReview(storeDir, { review }, "user");
     await completeReview(storeDir, { review }, "user");
     expect((await stored()).status).toBe("complete");
+  });
+});
+
+describe("markReopened", () => {
+  it("is the alternative to complete, recording when, and a new revision puts it back in review", async () => {
+    await markReopened(storeDir, { review }, "user");
+    const [entry] = await listReviews(storeDir);
+    expect(entry.status).toBe("reopened");
+    expect(entry.stats?.completedAt).toBe((await stored()).events.at(-1)!.createdAt);
+    expect((await stored()).events.at(-1)).toMatchObject({ type: "review_marked_reopened", actor: "user" });
+
+    // Repeating is a no-op; switching verdict to complete is allowed.
+    const seq = (await stored()).lastSeq;
+    await markReopened(storeDir, { review }, "claude");
+    expect((await stored()).lastSeq).toBe(seq);
+    await completeReview(storeDir, { review }, "user");
+    expect((await stored()).status).toBe("complete");
+    await markReopened(storeDir, { review }, "user");
+
+    await submitRevision(storeDir, { review, message: "changes" }, "claude");
+    expect((await stored()).status).toBe("open");
+  });
+
+  it("rejects a closed review until it is reopened", async () => {
+    await closeReview(storeDir, { review }, "user");
+    await expect(markReopened(storeDir, { review }, "user")).rejects.toThrow();
   });
 });

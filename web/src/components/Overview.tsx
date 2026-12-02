@@ -92,6 +92,7 @@ export function Overview() {
   }
 
   const complete = (r: ReviewSummary) => act(r, () => api.completeReview(r.id));
+  const markReopened = (r: ReviewSummary) => act(r, () => api.markReopened(r.id));
   const close = (r: ReviewSummary) =>
     act(r, async () => {
       await api.closeReview(r.id);
@@ -109,6 +110,14 @@ export function Overview() {
     () =>
       (reviews ?? [])
         .filter((r) => r.status === "complete")
+        .sort((a, b) => (a.stats?.completedAt ?? "").localeCompare(b.stats?.completedAt ?? "")),
+    [reviews],
+  );
+  // Oldest first, like completed: the queue of changes waiting on more work.
+  const reopened = useMemo(
+    () =>
+      (reviews ?? [])
+        .filter((r) => r.status === "reopened")
         .sort((a, b) => (a.stats?.completedAt ?? "").localeCompare(b.stats?.completedAt ?? "")),
     [reviews],
   );
@@ -145,7 +154,7 @@ export function Overview() {
       <div className="overview-head">
         <div className="seg">
           <button className={tab === "active" ? "on" : ""} onClick={() => setTab("active")}>
-            Active <span className="n">{open.length + completed.length}</span>
+            Active <span className="n">{open.length + completed.length + reopened.length}</span>
           </button>
           <button className={tab === "closed" ? "on" : ""} onClick={() => setTab("closed")}>
             Closed <span className="n">{closedAll.length}</span>
@@ -184,16 +193,23 @@ export function Overview() {
 
       {error && <div className="error">{error}</div>}
 
-      {tab === "active" && open.length === 0 && completed.length === 0 && (
+      {tab === "active" && open.length === 0 && completed.length === 0 && reopened.length === 0 && (
         <p className="empty">No open reviews. Claude starts one with create_review.</p>
       )}
 
       {tab === "active" && open.length > 0 && (
         <section className="bucket">
-          {completed.length > 0 && <h2 className="bucket-title">In review</h2>}
+          {completed.length + reopened.length > 0 && <h2 className="bucket-title">In review</h2>}
           <div className="review-cards">
             {open.map((r) => (
-              <ReviewCard key={r.id} review={r} busy={busy.has(r.id)} onComplete={() => complete(r)} onClose={() => close(r)} />
+              <ReviewCard
+                key={r.id}
+                review={r}
+                busy={busy.has(r.id)}
+                onComplete={() => complete(r)}
+                onMarkReopened={() => markReopened(r)}
+                onClose={() => close(r)}
+              />
             ))}
           </div>
         </section>
@@ -206,6 +222,19 @@ export function Overview() {
           </h2>
           <div className="review-cards">
             {completed.map((r) => (
+              <ReviewCard key={r.id} review={r} busy={busy.has(r.id)} onReopen={() => reopen(r)} onClose={() => close(r)} />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {tab === "active" && reopened.length > 0 && (
+        <section className="bucket">
+          <h2 className="bucket-title">
+            Reopened <span className="bucket-hint">needs more work before another round</span>
+          </h2>
+          <div className="review-cards">
+            {reopened.map((r) => (
               <ReviewCard key={r.id} review={r} busy={busy.has(r.id)} onReopen={() => reopen(r)} onClose={() => close(r)} />
             ))}
           </div>
@@ -243,18 +272,21 @@ function ReviewCard({
   review: r,
   busy,
   onComplete,
+  onMarkReopened,
   onClose,
   onReopen,
 }: {
   review: ReviewSummary;
   busy: boolean;
   onComplete?: () => void;
+  onMarkReopened?: () => void;
   onClose?: () => void;
   onReopen?: () => void;
 }) {
   const s = r.stats;
   const isOpen = r.status === "open";
-  const isComplete = r.status === "complete";
+  // Complete or reopened: reviewing is over, with a verdict.
+  const isFinished = r.status === "complete" || r.status === "reopened";
   const presence = r.status === "closed" ? null : r.listening ? "listening" : r.online && s?.claudeThinking ? "working" : null;
   const attention = isOpen && s ? (s.issues.needsYou > 0 ? "you" : s.issues.awaitingClaude > 0 ? "claude" : null) : null;
 
@@ -285,11 +317,11 @@ function ReviewCard({
             rev {s.revisions} · {s.files} file{s.files === 1 ? "" : "s"}
           </span>
         )}
-        <span title={new Date((isOpen ? s?.updatedAt : isComplete ? s?.completedAt : closedAt(r)) ?? r.createdAt).toLocaleString()}>
+        <span title={new Date((isOpen ? s?.updatedAt : isFinished ? s?.completedAt : closedAt(r)) ?? r.createdAt).toLocaleString()}>
           {isOpen
             ? `active ${timeAgo(s?.updatedAt ?? r.createdAt)}`
-            : isComplete
-              ? `completed ${timeAgo(s?.completedAt ?? s?.updatedAt ?? r.createdAt)}`
+            : isFinished
+              ? `${r.status === "complete" ? "completed" : "reopened"} ${timeAgo(s?.completedAt ?? s?.updatedAt ?? r.createdAt)}`
               : `closed ${shortDate(closedAt(r))}`}
         </span>
       </div>
@@ -321,9 +353,14 @@ function ReviewCard({
             Complete
           </button>
         )}
+        {onMarkReopened && (
+          <button className="btn" disabled={busy} onClick={onMarkReopened} title="Reviewing is done, but the changes need more work">
+            Reopened
+          </button>
+        )}
         {onReopen && (
           <button className="btn" disabled={busy} onClick={onReopen}>
-            Reopen
+            {isFinished ? "Back to review" : "Reopen"}
           </button>
         )}
         {onClose && (

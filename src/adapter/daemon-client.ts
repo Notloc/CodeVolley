@@ -12,6 +12,9 @@ import {
   type CompleteReviewRequest,
   type CompleteReviewResponse,
   CompleteReviewResponseSchema,
+  type MarkReopenedRequest,
+  type MarkReopenedResponse,
+  MarkReopenedResponseSchema,
   type ListReviewsResponse,
   ListReviewsResponseSchema,
   type CreateIssueRequest,
@@ -210,6 +213,11 @@ export async function listReviews(): Promise<ListReviewsResponse> {
 export async function completeReview(req: CompleteReviewRequest): Promise<CompleteReviewResponse> {
   const body = await callDaemon(`/internal/reviews/${encodeURIComponent(req.review)}/complete`, jsonPost(req));
   return CompleteReviewResponseSchema.parse(body);
+}
+
+export async function markReopened(req: MarkReopenedRequest): Promise<MarkReopenedResponse> {
+  const body = await callDaemon(`/internal/reviews/${encodeURIComponent(req.review)}/mark-reopened`, jsonPost(req));
+  return MarkReopenedResponseSchema.parse(body);
 }
 
 export async function reopenReview(req: ReopenReviewRequest): Promise<ReopenReviewResponse> {

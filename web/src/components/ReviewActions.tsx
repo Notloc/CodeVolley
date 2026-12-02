@@ -76,11 +76,18 @@ export function ReviewActions({
                   >
                     Mark complete
                   </button>
+                  <button
+                    disabled={busy}
+                    title="Reviewing is done, but the changes need more work before another round"
+                    onClick={() => run(() => api.markReopened(reviewId))}
+                  >
+                    Mark reopened
+                  </button>
                 </>
               )}
-              {status === "complete" && (
-                <button disabled={busy} onClick={() => run(() => api.reopenReview(reviewId))}>
-                  Reopen
+              {(status === "complete" || status === "reopened") && (
+                <button disabled={busy} title="Go back to reviewing" onClick={() => run(() => api.reopenReview(reviewId))}>
+                  Back to review
                 </button>
               )}
               <button disabled={busy} onClick={() => setShowClose((s) => !s)}>

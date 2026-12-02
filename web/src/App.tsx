@@ -333,6 +333,12 @@ function ReviewView({ id }: { id: string }) {
             </div>
           )}
 
+          {review.status === "reopened" && (
+            <div className="closed-banner reopened-banner">
+              Review reopened — the changes need more work. Submitting the next revision puts it back in review.
+            </div>
+          )}
+
           {review.status === "closed" && (
             <div className="closed-banner">
               Review closed. {[...review.notes].reverse().find((n) => n.kind === "summary")?.body}

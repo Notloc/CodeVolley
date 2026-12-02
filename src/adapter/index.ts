@@ -41,14 +41,17 @@ server.registerTool(
   "list_reviews",
   {
     description:
-      "List the repository's reviews with a summary of each: status, the checkout (main or worktree path) it was captured from, issue counts, and when it was completed or closed. Use it to find `complete` reviews whose changes are waiting to land.",
+      "List the repository's reviews with a summary of each: status, the checkout (main or worktree path) it was captured from, issue counts, and when it was completed, marked reopened or closed. Use it to find `complete` reviews whose changes are waiting to land, and `reopened` ones whose changes need more work.",
     inputSchema: {
-      status: z.array(z.enum(["open", "complete", "closed"])).optional().describe("Only reviews in these states (default: open and complete)"),
+      status: z
+        .array(z.enum(["open", "complete", "reopened", "closed"]))
+        .optional()
+        .describe("Only reviews in these states (default: open, complete and reopened)"),
     },
   },
   async (args) => {
     try {
-      const want = new Set(args.status ?? ["open", "complete"]);
+      const want = new Set(args.status ?? ["open", "complete", "reopened"]);
       const result = (await daemon.listReviews()).filter((r) => want.has(r.status));
       return { content: [{ type: "text" as const, text: JSON.stringify(result) }] };
     } catch (err) {
@@ -273,9 +276,28 @@ server.registerTool(
 );
 
 server.registerTool(
+  "mark_reopened",
+  {
+    description:
+      "Mark a review reopened, the alternative to complete_review: reviewing is done, but the changes need more work before they can land. Use when the user says so in chat (the UI has its own button). The review's open issues are the work to do; submitting the next revision puts it back in review. Not the same as reopen_review, which returns a review to open.",
+    inputSchema: {
+      review: z.string(),
+    },
+  },
+  async (args) => {
+    try {
+      const result = await daemon.markReopened(args);
+      return { content: [{ type: "text" as const, text: JSON.stringify(result) }] };
+    } catch (err) {
+      return toToolError(err);
+    }
+  },
+);
+
+server.registerTool(
   "reopen_review",
   {
-    description: "Explicitly reopen a complete or closed review without submitting a new revision.",
+    description: "Explicitly return a complete, reopened or closed review to open (in review) without submitting a new revision.",
     inputSchema: {
       review: z.string(),
     },

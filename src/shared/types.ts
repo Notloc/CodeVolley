@@ -14,9 +14,11 @@ export const ResolutionStatusSchema = z.enum(["resolved", "wontfix"]);
 export type ResolutionStatus = z.infer<typeof ResolutionStatusSchema>;
 
 // open → complete (the user is done reviewing; the changes are ready to land
-// on the real branch) → closed (landed or abandoned). Any state can be
-// reopened, and open can close directly.
-export const ReviewStatusSchema = z.enum(["open", "complete", "closed"]);
+// on the real branch) → closed (landed or abandoned). The alternative to
+// complete is reopened: reviewing is done but the changes need more work, and
+// the next revision puts it back in review. Any state can be returned to
+// open, and open can close directly.
+export const ReviewStatusSchema = z.enum(["open", "complete", "reopened", "closed"]);
 export type ReviewStatus = z.infer<typeof ReviewStatusSchema>;
 
 export const SideSchema = z.enum(["NEW", "OLD"]);
@@ -47,6 +49,7 @@ export const EventTypeSchema = z.enum([
   "revision_submitted",
   "user_done",
   "review_completed",
+  "review_marked_reopened",
   "review_closed",
   "review_reopened",
 ]);

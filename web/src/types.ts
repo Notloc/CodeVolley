@@ -6,7 +6,7 @@ export type Actor = "claude" | "user";
 export type Severity = "issue" | "suggestion" | "question" | "nit";
 export type IssueStatus = "open" | "resolved" | "wontfix";
 export type ResolutionStatus = "resolved" | "wontfix";
-export type ReviewStatus = "open" | "complete" | "closed";
+export type ReviewStatus = "open" | "complete" | "reopened" | "closed";
 export type Side = "NEW" | "OLD";
 export type FileStatus = "added" | "modified" | "deleted" | "renamed" | "binary";
 export type AnchorState = "current" | "outdated";
@@ -112,6 +112,7 @@ export type EventType =
   | "revision_submitted"
   | "user_done"
   | "review_completed"
+  | "review_marked_reopened"
   | "review_closed"
   | "review_reopened";
 

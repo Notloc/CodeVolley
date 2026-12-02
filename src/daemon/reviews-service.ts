@@ -30,6 +30,8 @@ import {
   type ReopenIssueResponse,
   type CompleteReviewRequest,
   type CompleteReviewResponse,
+  type MarkReopenedRequest,
+  type MarkReopenedResponse,
   type ReopenReviewRequest,
   type ReopenReviewResponse,
   type ResolveIssueRequest,
@@ -509,17 +511,36 @@ export async function closeReview(storeDir: string, req: CloseReviewRequest, act
   return { review: review.id, status: "closed" };
 }
 
-// Marks the review done and its changes ready to land. Closed reviews must be
-// reopened first; completing an already-complete review is a no-op.
-export async function completeReview(storeDir: string, req: CompleteReviewRequest, actor: Actor): Promise<CompleteReviewResponse> {
-  const review = await resolveAndReadReview(storeDir, req.review);
+// Ends reviewing with a verdict. Closed reviews must be reopened first;
+// repeating the current verdict is a no-op.
+async function finishReview(
+  storeDir: string,
+  reviewRef: string,
+  actor: Actor,
+  status: "complete" | "reopened",
+  eventType: "review_completed" | "review_marked_reopened",
+): Promise<string> {
+  const review = await resolveAndReadReview(storeDir, reviewRef);
   assertWritable(review);
-  if (review.status !== "complete") {
-    review.status = "complete";
-    appendEvent(review, actor, "review_completed", {});
+  if (review.status !== status) {
+    review.status = status;
+    appendEvent(review, actor, eventType, {});
     await writeReview(storeDir, review);
   }
-  return { review: review.id, status: "complete" };
+  return review.id;
+}
+
+// Marks the review done and its changes ready to land.
+export async function completeReview(storeDir: string, req: CompleteReviewRequest, actor: Actor): Promise<CompleteReviewResponse> {
+  const id = await finishReview(storeDir, req.review, actor, "complete", "review_completed");
+  return { review: id, status: "complete" };
+}
+
+// The alternative to complete: reviewing is done, but the changes need more
+// work first. The next submitted revision puts the review back in review.
+export async function markReopened(storeDir: string, req: MarkReopenedRequest, actor: Actor): Promise<MarkReopenedResponse> {
+  const id = await finishReview(storeDir, req.review, actor, "reopened", "review_marked_reopened");
+  return { review: id, status: "reopened" };
 }
 
 export async function reopenReview(storeDir: string, req: ReopenReviewRequest, actor: Actor): Promise<ReopenReviewResponse> {
@@ -624,7 +645,7 @@ export async function submitRevision(
   };
   review.revisions.push(newRevision);
 
-  // New work reopens a complete or closed review.
+  // New work puts a complete, reopened or closed review back in review.
   if (review.status !== "open") {
     review.status = "open";
     appendEvent(review, actor, "review_reopened", {});
