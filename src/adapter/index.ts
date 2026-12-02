@@ -41,7 +41,7 @@ server.registerTool(
   "list_reviews",
   {
     description:
-      "List the repository's reviews with a summary of each: status, the checkout (main or worktree path) it was captured from, issue counts, and when it was completed, marked reopened or closed. Use it to find `complete` reviews whose changes are waiting to land, and `reopened` ones waiting to be closed out without landing.",
+      "List the repository's reviews with a summary of each: status, the checkout (main or worktree path) it was captured from, issue counts, and when it was completed, marked reopened or closed. Use it to find `complete` reviews whose changes are waiting to land, and `reopened` ones waiting to be closed out and sent back.",
     inputSchema: {
       status: z
         .array(z.enum(["open", "complete", "reopened", "closed"]))
