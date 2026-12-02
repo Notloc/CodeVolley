@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { importLegacyStore, readIndex, readReview, writeReview } from "./persistence.js";
-import type { StoredReview } from "./storage-types.js";
+import { CURRENT_SCHEMA_VERSION, type StoredReview } from "./storage-types.js";
 
 let tmp: string;
 let checkout: string;
@@ -27,7 +27,7 @@ function review(id: string, title: string, extra: Partial<StoredReview> = {}): S
     status: "open",
     createdAt: "2026-01-01T00:00:00.000Z",
     url: `http://localhost:4877/review/${id}`,
-    schemaVersion: 2,
+    schemaVersion: CURRENT_SCHEMA_VERSION,
     revisions: [],
     issues: [],
     notes: [],
@@ -50,7 +50,7 @@ async function writeLegacy(reviews: StoredReview[]): Promise<void> {
 describe("writeReview / readIndex", () => {
   it("records the checkout in the index entry", async () => {
     await writeReview(storeDir, review("rv-0001", "one", { checkout }));
-    expect(await readIndex(storeDir)).toEqual([
+    expect(await readIndex(storeDir)).toMatchObject([
       { id: "rv-0001", title: "one", status: "open", createdAt: "2026-01-01T00:00:00.000Z", checkout },
     ]);
   });

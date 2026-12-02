@@ -55,7 +55,7 @@ import { NotFoundError, ReviewClosedError, ValidationError } from "./errors.js";
 import { internContent, resolveContent } from "./content-store.js";
 import { type CapturedFile, captureDiff, GitError } from "./git.js";
 import { nextCommentId, nextIssueId, nextNoteId } from "./ids.js";
-import { readIndex, readReview, resolveReviewId, writeReview } from "./persistence.js";
+import { readIndex, readReview, rebuildIndex, resolveReviewId, writeReview } from "./persistence.js";
 import { findAnchorLine } from "./reanchor.js";
 import {
   CURRENT_SCHEMA_VERSION,
@@ -186,8 +186,13 @@ export type GetReviewResult = { ok: true; review: Review } | { ok: false; error:
 // The multi-review picker (design doc §5): every review persisted under
 // .codevolley/, newest first.
 export async function listReviews(storeDir: string): Promise<ListReviewsResponse> {
-  const index = await readIndex(storeDir);
-  return [...index].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  let index = await readIndex(storeDir);
+  // Indexes written before stats existed get rebuilt once from the files.
+  if (index.some((e) => !e.stats)) index = await rebuildIndex(storeDir);
+  const online = isOnline();
+  return [...index]
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .map((e) => ({ ...e, listening: isListening(e.id), online }));
 }
 
 export async function getReview(storeDir: string, req: GetReviewRequest): Promise<GetReviewResult> {
@@ -483,17 +488,20 @@ export async function postNote(storeDir: string, req: PostNoteRequest, actor: Ac
   return { note: note.id };
 }
 
-// Posts the summary as a `summary` note, sets status closed (design doc §3:
-// close_review). No writable guard — closing an already-closed review is a
-// harmless no-op re-close, not an error.
+// Sets status closed, posting the summary (if any) as a `summary` note
+// (design doc §3: close_review). No writable guard — closing an
+// already-closed review is a harmless no-op re-close, not an error.
 export async function closeReview(storeDir: string, req: CloseReviewRequest, actor: Actor): Promise<CloseReviewResponse> {
   const review = await resolveAndReadReview(storeDir, req.review);
 
-  const note: Note = { id: nextNoteId(review), author: actor, kind: "summary", body: req.summary, createdAt: new Date().toISOString() };
-  review.notes.push(note);
+  const summary = req.summary?.trim() || null;
+  if (summary) {
+    const note: Note = { id: nextNoteId(review), author: actor, kind: "summary", body: summary, createdAt: new Date().toISOString() };
+    review.notes.push(note);
+  }
   review.status = "closed";
 
-  appendEvent(review, actor, "review_closed", { summary: req.summary });
+  appendEvent(review, actor, "review_closed", { summary });
   await writeReview(storeDir, review);
 
   return { review: review.id, status: "closed" };

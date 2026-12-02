@@ -8,6 +8,7 @@ import {
   type StoredReview,
   StoredReviewSchema,
 } from "./storage-types.js";
+import type { ReviewStats } from "../shared/internal-api.js";
 import { migrateReview } from "./migrate.js";
 import { notifyReviewActivity } from "./waiters.js";
 
@@ -47,6 +48,46 @@ async function readJsonIfExists(filePath: string): Promise<unknown | null> {
   }
 }
 
+const HEADLINE_MAX = 240;
+
+export function statsFor(review: StoredReview): ReviewStats {
+  const issues = review.issues;
+  const open = issues.filter((i) => i.status === "open");
+  const openBySeverity: Record<string, number> = {};
+  for (const i of open) openBySeverity[i.severity] = (openBySeverity[i.severity] ?? 0) + 1;
+
+  const last = <T,>(xs: T[], pred: (x: T) => boolean) => [...xs].reverse().find(pred);
+  const lastClose = review.status === "closed" ? last(review.events, (e) => e.type === "review_closed") : undefined;
+  // Closed: the summary posted with the latest close, if it had one (a
+  // summary-less close mustn't show an earlier close's summary). Open: the
+  // latest progress note.
+  const headlineNote =
+    review.status === "closed"
+      ? lastClose?.payload.summary
+        ? last(review.notes, (n) => n.kind === "summary")
+        : undefined
+      : last(review.notes, (n) => n.kind === "progress");
+  const body = headlineNote?.body.trim();
+
+  return {
+    updatedAt: review.events.at(-1)?.createdAt ?? review.createdAt,
+    closedAt: review.status === "closed" ? (lastClose?.createdAt ?? review.events.at(-1)?.createdAt ?? review.createdAt) : null,
+    revisions: review.revisions.length,
+    files: review.revisions.at(-1)?.files.length ?? 0,
+    issues: {
+      total: issues.length,
+      open: open.length,
+      needsYou: open.filter((i) => !i.awaitingClaude).length,
+      awaitingClaude: open.filter((i) => i.awaitingClaude).length,
+      resolved: issues.filter((i) => i.status === "resolved").length,
+      wontfix: issues.filter((i) => i.status === "wontfix").length,
+    },
+    openBySeverity,
+    claudeThinking: open.some((i) => i.claudeThinking),
+    headline: body ? (body.length > HEADLINE_MAX ? `${body.slice(0, HEADLINE_MAX - 1)}…` : body) : null,
+  };
+}
+
 function indexEntryFor(review: StoredReview): ReviewIndexEntry {
   return {
     id: review.id,
@@ -54,6 +95,7 @@ function indexEntryFor(review: StoredReview): ReviewIndexEntry {
     status: review.status,
     createdAt: review.createdAt,
     checkout: review.checkout,
+    stats: statsFor(review),
   };
 }
 

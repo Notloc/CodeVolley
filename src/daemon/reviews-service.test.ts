@@ -7,10 +7,12 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { readReview } from "./persistence.js";
 import {
   addComment,
+  closeReview,
   createIssue,
   createReview,
   editResolution,
   focusIssue,
+  listReviews,
   orderIssues,
   reopenIssue,
   resolveIssue,
@@ -178,5 +180,42 @@ describe("submitRevision re-anchoring", () => {
     await write("b.ts", ["// header", "export const epsilon = 6;"]);
     const third = await submitRevision(storeDir, { review, message: "unrelated" }, "claude", checkout);
     expect(third.outdated).toEqual([]);
+  });
+});
+
+describe("closeReview / listReviews", () => {
+  it("closes without a summary and posts no note", async () => {
+    await closeReview(storeDir, { review }, "user");
+    const r = await stored();
+    expect(r.status).toBe("closed");
+    expect(r.notes.filter((n) => n.kind === "summary")).toEqual([]);
+    expect(r.events.at(-1)).toMatchObject({ type: "review_closed", actor: "user", payload: { summary: null } });
+  });
+
+  it("summarises issue state and close time in the listing", async () => {
+    const { issue } = await twoPlaces();
+    await createIssue(storeDir, { review, severity: "nit", summary: "x", detail: "", locations: [{ path: "a.ts", line: 1 }] }, "claude");
+    await resolveIssue(storeDir, { review, issue, status: "resolved", resolution: "Done." }, "claude");
+    await addComment(storeDir, { review, issue: "t-2", body: "Why?" }, "user");
+
+    let [entry] = await listReviews(storeDir);
+    expect(entry.stats).toMatchObject({
+      closedAt: null,
+      revisions: 1,
+      files: 2,
+      issues: { total: 2, open: 1, needsYou: 0, awaitingClaude: 1, resolved: 1, wontfix: 0 },
+      openBySeverity: { nit: 1 },
+    });
+
+    await closeReview(storeDir, { review, summary: "Shipped." }, "claude");
+    [entry] = await listReviews(storeDir);
+    expect(entry.status).toBe("closed");
+    expect(entry.stats?.closedAt).toBe((await stored()).events.at(-1)!.createdAt);
+    expect(entry.stats?.headline).toBe("Shipped.");
+
+    // A later summary-less close mustn't surface the earlier summary.
+    await closeReview(storeDir, { review }, "user");
+    [entry] = await listReviews(storeDir);
+    expect(entry.stats?.headline).toBeNull();
   });
 });

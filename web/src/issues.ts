@@ -1,12 +1,5 @@
 import type { Issue, Location, Review } from "./types.js";
 
-// UI-only convention (nothing persisted): praise issues are plain callouts —
-// acknowledging one closes it, there's no fix/won't-fix, and they don't count
-// as open work in tabs or tree badges.
-export function isResolvable(issue: Pick<Issue, "severity">): boolean {
-  return issue.severity !== "praise";
-}
-
 // Issue ids are "t-<n>" (the prefix predates issues); the UI shows "#<n>".
 export function issueNumber(id: string): string {
   return id.replace(/^t-/, "");

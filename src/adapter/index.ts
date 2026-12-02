@@ -81,7 +81,7 @@ server.registerTool(
       "File one finding as an issue, pointing at one or more lines (or ranges) in the latest revision. One finding is one issue: if the same problem shows up in several places, list every place in `locations` instead of filing near-duplicates.",
     inputSchema: {
       review: z.string().describe("Review id or title"),
-      severity: z.enum(["issue", "suggestion", "question", "nit", "praise"]),
+      severity: z.enum(["issue", "suggestion", "question", "nit"]),
       summary: z.string().describe("One line, shown in the issue list — a short imperative statement of the problem"),
       detail: z.string().describe("Markdown: what's wrong, why it matters here, and the concrete fix"),
       locations: z.array(locationInput).min(1),
@@ -182,7 +182,7 @@ server.registerTool(
   "acknowledge_issue",
   {
     description:
-      "Clear an issue's 'awaiting Claude' flag without commenting — use when the user's latest comment warrants no response (e.g. an acknowledgement or praise). Does not change the issue's status.",
+      "Clear an issue's 'awaiting Claude' flag without commenting — use when the user's latest comment warrants no response (e.g. a thanks or acknowledgement). Does not change the issue's status.",
     inputSchema: {
       review: z.string(),
       issue: z.string(),
@@ -214,10 +214,13 @@ server.registerTool(
 server.registerTool(
   "close_review",
   {
-    description: "Post a closing summary and mark the review closed.",
+    description: "Mark the review closed, optionally posting a closing summary.",
     inputSchema: {
       review: z.string(),
-      summary: z.string().describe("Markdown closing summary"),
+      summary: z
+        .string()
+        .optional()
+        .describe("Optional Markdown closing summary. Omit it when the outcome is already recorded elsewhere (PR, ticket)."),
     },
   },
   async (args) => {

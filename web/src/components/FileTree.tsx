@@ -1,6 +1,6 @@
 import { type CSSProperties, Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import { FILE_STATUS_LETTER } from "../fileStatus.js";
-import { isOutdated, isResolvable, issueNumber, locationOnPath } from "../issues.js";
+import { isOutdated, issueNumber, locationOnPath } from "../issues.js";
 import { buildFileTree, type TreeNode } from "../fileTree.js";
 import type { FileGroup } from "../sections.js";
 import type { Issue } from "../types.js";
@@ -53,10 +53,9 @@ export function FileTree({
     });
   }
 
-  // The badge counts open issues pointing into this file (praise excluded —
-  // see isResolvable).
+  // The badge counts open issues pointing into this file.
   function attentionIssues(path: string): Issue[] {
-    return issues.filter((i) => locationOnPath(i, path) && i.status === "open" && isResolvable(i));
+    return issues.filter((i) => locationOnPath(i, path) && i.status === "open");
   }
 
   // Indentation plus VS Code-style guide rails: one 1px line under each

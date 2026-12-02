@@ -3,7 +3,7 @@
 // daemon's TS project (see App.tsx's original note on this tradeoff).
 
 export type Actor = "claude" | "user";
-export type Severity = "issue" | "suggestion" | "question" | "nit" | "praise";
+export type Severity = "issue" | "suggestion" | "question" | "nit";
 export type IssueStatus = "open" | "resolved" | "wontfix";
 export type ResolutionStatus = "resolved" | "wontfix";
 export type ReviewStatus = "open" | "closed";
@@ -122,12 +122,33 @@ export interface ReviewEvent {
   payload: Record<string, unknown>;
 }
 
+export interface ReviewStats {
+  updatedAt: string;
+  closedAt: string | null;
+  revisions: number;
+  files: number;
+  issues: {
+    total: number;
+    open: number;
+    needsYou: number;
+    awaitingClaude: number;
+    resolved: number;
+    wontfix: number;
+  };
+  openBySeverity: Partial<Record<Severity, number>>;
+  claudeThinking: boolean;
+  headline: string | null;
+}
+
 export interface ReviewSummary {
   id: string;
   title: string;
   status: ReviewStatus;
   createdAt: string;
   checkout?: string;
+  stats?: ReviewStats;
+  listening?: boolean;
+  online?: boolean;
 }
 
 export interface FileContent {

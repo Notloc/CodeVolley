@@ -1,7 +1,7 @@
 import { useState } from "react";
 import * as api from "../api.js";
 import { type Editor, editorUrl } from "../editor.js";
-import { isOutdated, isResolvable, issueNumber, type Turn, turnOf } from "../issues.js";
+import { isOutdated, issueNumber, type Turn, turnOf } from "../issues.js";
 import type { Issue, Location, ResolutionStatus } from "../types.js";
 import { Markdown } from "./Markdown.js";
 
@@ -180,19 +180,6 @@ function ResolutionPart({ issue, reviewId, onChanged }: { issue: Issue; reviewId
           </span>
         </div>
         <Markdown>{r.body}</Markdown>
-      </div>
-    );
-  }
-
-  if (!isResolvable(issue)) {
-    return (
-      <div className="resolution empty">
-        Nothing to do here.
-        <div className="acts">
-          <button className="btn good" disabled={busy} onClick={() => act(() => api.resolveIssue(reviewId, issue.id, "resolved", "Acknowledged."))}>
-            Acknowledge
-          </button>
-        </div>
       </div>
     );
   }

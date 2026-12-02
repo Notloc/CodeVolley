@@ -9,10 +9,9 @@ import { LazyMount } from "./components/LazyMount.js";
 import { IssueRefContext, type IssueRefHandler } from "./components/Markdown.js";
 import { type DraftLocation, NewIssueForm } from "./components/NewIssueForm.js";
 import { ReviewActions } from "./components/ReviewActions.js";
-import { ReviewPicker } from "./components/ReviewPicker.js";
+import { Overview } from "./components/Overview.js";
 import { EDITORS, type Editor, setEditor, useEditor } from "./editor.js";
 import { FILE_STATUS_LETTER } from "./fileStatus.js";
-import { isResolvable } from "./issues.js";
 import { orderedFiles } from "./fileTree.js";
 import { groupFiles, type Section } from "./sections.js";
 import { toggleTheme } from "./theme.js";
@@ -299,8 +298,7 @@ function ReviewView({ id }: { id: string }) {
     settle();
   };
 
-  // Praise isn't open work — see isResolvable.
-  const openCount = review.issues.filter((i) => i.status === "open" && isResolvable(i)).length;
+  const openCount = review.issues.filter((i) => i.status === "open").length;
   const drawerIssue = drawer ? (review.issues.find((i) => i.id === drawer.issueId) ?? null) : null;
 
   return (
@@ -439,7 +437,7 @@ export function App() {
       <>
         <TopBar />
         <div className="landing">
-          <ReviewPicker />
+          <Overview />
         </div>
       </>
     );

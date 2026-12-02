@@ -11,6 +11,7 @@ type Json = Record<string, any>;
 
 const STEPS: Record<number, (review: Json) => Json> = {
   1: threadsToIssues,
+  2: dropPraise,
 };
 
 export function migrateReview(raw: unknown): unknown {
@@ -139,4 +140,29 @@ function migrateEvent(e: Json): Json {
 function publicIssue(issue: Json): Json {
   const { _commentSeq, ...rest } = issue;
   return rest;
+}
+
+// ---------------------------------------------------------------------------
+// v2 → v3: the "praise" severity is gone. Existing praise issues become nits
+// (kept rather than deleted, so their comments survive), including the issue
+// snapshots inside event payloads.
+// ---------------------------------------------------------------------------
+
+function dePraise(issue: Json): Json {
+  return issue?.severity === "praise" ? { ...issue, severity: "nit" } : issue;
+}
+
+function dropPraise(review: Json): Json {
+  return {
+    ...review,
+    issues: (review.issues ?? []).map(dePraise),
+    events: (review.events ?? []).map((e: Json) => {
+      const p: Json = e.payload ?? {};
+      if (p.severity === "praise") return { ...e, payload: dePraise(p) };
+      if (typeof p.issue === "object" && p.issue !== null && p.issue.severity === "praise") {
+        return { ...e, payload: { ...p, issue: dePraise(p.issue) } };
+      }
+      return e;
+    }),
+  };
 }

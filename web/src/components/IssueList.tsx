@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type Editor, editorUrl } from "../editor.js";
-import { isResolvable, issueNumber, locationOnPath, orderIssues, turnOf } from "../issues.js";
+import { issueNumber, locationOnPath, orderIssues, turnOf } from "../issues.js";
 import type { Issue, Severity } from "../types.js";
 import { IssueCard } from "./IssueCard.js";
 
-const SEVERITIES: Severity[] = ["issue", "suggestion", "question", "nit", "praise"];
+const SEVERITIES: Severity[] = ["issue", "suggestion", "question", "nit"];
 
 type StatusFilter = "open" | "you" | "closed" | "all";
 
@@ -138,8 +138,6 @@ export function IssueList({
     closed: issues.filter((i) => i.status !== "open").length,
     all: issues.length,
   };
-  const resolvable = issues.filter(isResolvable);
-  const closedResolvable = resolvable.filter((i) => i.status !== "open").length;
 
   return (
     <div className="issues-view">
@@ -169,7 +167,7 @@ export function IssueList({
           </div>
           <div className="rally-text">
             <b>
-              {closedResolvable} of {resolvable.length}
+              {counts.closed} of {counts.all}
             </b>{" "}
             closed, <b>{counts.you}</b> need{counts.you === 1 ? "s" : ""} you
           </div>

@@ -6,6 +6,7 @@ import {
   IssueSchema,
   ReviewSchema,
 } from "../shared/types.js";
+import { ReviewStatsSchema } from "../shared/internal-api.js";
 
 // Daemon-only on-disk shapes. Supersets of the tool-facing types in
 // shared/types.ts — full file content for diff rendering, plus bookkeeping
@@ -46,7 +47,7 @@ export type StoredIssue = z.infer<typeof StoredIssueSchema>;
 // Bumped whenever the stored shape changes in a way zod defaults can't
 // absorb (renames, restructuring). readReview runs migrate.ts first, so
 // everything past it only ever sees this version.
-export const CURRENT_SCHEMA_VERSION = 2;
+export const CURRENT_SCHEMA_VERSION = 3;
 
 export const StoredReviewSchema = ReviewSchema.extend({
   schemaVersion: z.literal(CURRENT_SCHEMA_VERSION),
@@ -74,6 +75,8 @@ export const ReviewIndexEntrySchema = z.object({
   status: ReviewSchema.shape.status,
   createdAt: z.string(),
   checkout: z.string().optional(),
+  // Absent in indexes written before stats existed; listReviews rebuilds.
+  stats: ReviewStatsSchema.optional(),
 });
 export type ReviewIndexEntry = z.infer<typeof ReviewIndexEntrySchema>;
 

@@ -93,8 +93,12 @@ export function postNote(reviewId: string, kind: "note", body: string): Promise<
   return request(`/api/reviews/${encodeURIComponent(reviewId)}/notes`, jsonPost({ kind, body }));
 }
 
-export function closeReview(reviewId: string, summary: string): Promise<{ review: string; status: "closed" }> {
-  return request(`/api/reviews/${encodeURIComponent(reviewId)}/close`, jsonPost({ summary }));
+export function closeReview(reviewId: string, summary?: string): Promise<{ review: string; status: "closed" }> {
+  return request(`/api/reviews/${encodeURIComponent(reviewId)}/close`, jsonPost(summary ? { summary } : {}));
+}
+
+export function reopenReview(reviewId: string): Promise<{ review: string; status: "open" }> {
+  return request(`/api/reviews/${encodeURIComponent(reviewId)}/reopen`, jsonPost({}));
 }
 
 export function markDone(reviewId: string): Promise<{ review: string }> {

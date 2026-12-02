@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MIGRATED_RESOLUTION_NOTE, migrateReview } from "./migrate.js";
-import { StoredReviewSchema } from "./storage-types.js";
+import { CURRENT_SCHEMA_VERSION, StoredReviewSchema } from "./storage-types.js";
 
 const anchor = (line: number, revision = 1) => ({ revision, path: "src/a.ts", side: "NEW", line, endLine: null });
 const comment = (id: string, author: string, body: string, createdAt: string) => ({ id, author, body, createdAt });
@@ -85,7 +85,7 @@ const migrated = () => StoredReviewSchema.parse(migrateReview(v1Review()));
 describe("migrateReview v1 → v2", () => {
   it("produces a valid current-version review", () => {
     const r = migrated();
-    expect(r.schemaVersion).toBe(2);
+    expect(r.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
     expect(r._issueSeq).toBe(3);
     expect(r.issues.map((i) => i.id)).toEqual(["t-1", "t-2", "t-3"]);
   });
@@ -150,5 +150,20 @@ describe("migrateReview v1 → v2", () => {
   it("leaves a current-version review untouched", () => {
     const once = migrateReview(v1Review());
     expect(migrateReview(structuredClone(once))).toEqual(once);
+  });
+});
+
+describe("migrateReview v2 → v3", () => {
+  it("turns praise issues (and their event snapshots) into nits", () => {
+    const v2 = migrateReview(v1Review()) as any;
+    v2.schemaVersion = 2;
+    v2.issues[0].severity = "praise";
+    v2.events[0].payload.severity = "praise";
+    v2.events.push({ seq: 9, createdAt: "2026-01-01T05:00:00.000Z", actor: "claude", type: "issue_focused", payload: { issue: { ...v2.issues[0] } } });
+    const r = StoredReviewSchema.parse(migrateReview(v2));
+    expect(r.schemaVersion).toBe(3);
+    expect(r.issues[0].severity).toBe("nit");
+    expect(r.events[0].payload.severity).toBe("nit");
+    expect((r.events.at(-1)!.payload.issue as any).severity).toBe("nit");
   });
 });

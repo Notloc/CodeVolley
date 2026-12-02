@@ -33,6 +33,31 @@ export const WorkspaceConfigSchema = z.object({
 });
 export type WorkspaceConfig = z.infer<typeof WorkspaceConfigSchema>;
 
+// A glance at a review's state for the overview cards, precomputed whenever
+// the review is written so listing never has to open every review file.
+export const ReviewStatsSchema = z.object({
+  // Last event (or creation) time; closedAt is when it was last closed.
+  updatedAt: z.string(),
+  closedAt: z.string().nullable(),
+  revisions: z.number().int().nonnegative(),
+  files: z.number().int().nonnegative(),
+  issues: z.object({
+    total: z.number().int().nonnegative(),
+    open: z.number().int().nonnegative(),
+    // Open issues where it's the user's move vs. Claude's (awaitingClaude).
+    needsYou: z.number().int().nonnegative(),
+    awaitingClaude: z.number().int().nonnegative(),
+    resolved: z.number().int().nonnegative(),
+    wontfix: z.number().int().nonnegative(),
+  }),
+  openBySeverity: z.record(z.string(), z.number().int().nonnegative()),
+  // Any open issue Claude has flagged as being worked on right now.
+  claudeThinking: z.boolean(),
+  // Latest progress note while open, the closing summary once closed.
+  headline: z.string().nullable(),
+});
+export type ReviewStats = z.infer<typeof ReviewStatsSchema>;
+
 export const ReviewSummarySchema = z.object({
   id: z.string(),
   title: z.string(),
@@ -40,6 +65,10 @@ export const ReviewSummarySchema = z.object({
   createdAt: z.string(),
   // Absent on reviews created before checkouts were recorded.
   checkout: z.string().optional(),
+  stats: ReviewStatsSchema.optional(),
+  // Live presence, filled in at list time (never persisted).
+  listening: z.boolean().optional(),
+  online: z.boolean().optional(),
 });
 export type ReviewSummary = z.infer<typeof ReviewSummarySchema>;
 
@@ -199,7 +228,9 @@ export type PostNoteResponse = z.infer<typeof PostNoteResponseSchema>;
 
 export const CloseReviewRequestSchema = z.object({
   review: z.string().min(1),
-  summary: z.string(),
+  // Optional: the outcome usually lives in other systems already. Empty or
+  // absent closes without posting a summary note.
+  summary: z.string().optional(),
 });
 export type CloseReviewRequest = z.infer<typeof CloseReviewRequestSchema>;
 

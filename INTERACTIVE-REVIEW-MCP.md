@@ -89,7 +89,7 @@ Shapes below are the tool-facing JSON contract. Internal storage is the implemen
 ```jsonc
 {
   "id": "t-4",                   // shown as #4; the "t-" prefix predates issues
-  "severity": "issue",           // issue | suggestion | question | nit | praise
+  "severity": "issue",           // issue | suggestion | question | nit
   "status": "resolved",          // open | resolved | wontfix
   "summary": "Enum passed as toString()",
   "detail": "…markdown: what's wrong, why it matters, the fix…",
@@ -125,7 +125,7 @@ Shapes below are the tool-facing JSON contract. Internal storage is the implemen
 }
 ```
 
-Severity guide (aligns with the existing review skill's vocabulary): `issue` = should fix before merge; `suggestion` = consider / non-blocking improvement; `question` = reviewer needs information; `nit` = trivia, take or leave; `praise` = positive callout. The UI should style these distinctly and let the user filter by them.
+Severity guide (aligns with the existing review skill's vocabulary): `issue` = should fix before merge; `suggestion` = consider / non-blocking improvement; `question` = reviewer needs information; `nit` = trivia, take or leave. The UI should style these distinctly and let the user filter by them.
 
 Locations may point at **any line of any file present in the revision** (either side), not just changed lines — full content is stored, and reviewers legitimately comment on unchanged context. Anchoring to a file not in the revision is an error (see §6).
 
@@ -311,10 +311,10 @@ Full state snapshot — the resume/recovery tool. A fresh Claude session reconst
 
 ```jsonc
 // params
-{ "review": "rv-a3f8", "summary": "…markdown closing summary…" }
+{ "review": "rv-a3f8", "summary": "…optional markdown closing summary…" }
 ```
 
-Posts the summary as a `summary` note, sets status `closed`, UI shows a closed banner with the summary. The user can also close from the UI (event `review_closed`, actor `user`).
+Sets status `closed`, posting the summary (when given) as a `summary` note. The summary is optional — the outcome usually already lives in the PR or ticket. The user can also close from the UI, including straight from the overview with no message (event `review_closed`, actor `user`, `summary: null`).
 
 While a review is `closed`, every issue tool and `post_note` are rejected (§6) — the caller must `reopen_review` first. `submit_revision` remains the sole exception: submitting new work is itself an unambiguous signal to reopen, so it does so implicitly (§3, `submit_revision`).
 
@@ -346,7 +346,7 @@ Payloads carry enough context that Claude can usually act **without** a follow-u
 | `note_added` | The Note. User-authored notes are directives — Claude should treat them as steering input. |
 | `revision_submitted` | `{ "revision": 2 }` (Claude-actor only; excluded from the user-filtered stream). |
 | `user_done` | `{}` — the user clicked "Done for now". Signals Claude to exit the wait loop and wrap up (address anything outstanding, then `close_review` or summarize in chat). |
-| `review_closed` | `{ "summary": "…?" }` |
+| `review_closed` | `{ "summary": "…" \| null }` |
 | `review_reopened` | `{}` — emitted both by explicit `reopen_review` and by `submit_revision`'s implicit reopen (alongside `revision_submitted`). |
 
 ---
@@ -391,7 +391,7 @@ For the implementer's intuition — the companion skill drives this sequence:
 2. **Stream.** Claude reviews file-by-file (existing two-pass methodology). Each verified finding becomes `create_issue` immediately; at the end Claude ranks them with `order_issues` — the user reads and replies while Claude is still reviewing.
 3. **Converse.** Claude interleaves reviewing with draining `wait_for_activity`; after the final pass it parks in the wait loop. User comments get answered; user-filed issues get investigated and answered; user notes steer the remaining review.
 4. **Fix.** The user asks Claude to fix an issue → Claude edits the code → `submit_revision` → the result's `outdated` list tells Claude which issues to re-verify → verified fixes get `resolve_issue` with a note saying what changed. This loop — fix, resubmit, re-anchor, resolve — is the core payoff of the revision model.
-5. **Close.** On `user_done` (or the user saying so in chat): resolve loose ends, `close_review` with a summary. State persists in `.codevolley/`; a later session resumes via `get_review`.
+5. **Close.** On `user_done` (or the user saying so in chat): resolve loose ends, `close_review` (summary optional). State persists in `.codevolley/`; a later session resumes via `get_review`.
 
 ## 8. Explicitly out of scope (v1)
 

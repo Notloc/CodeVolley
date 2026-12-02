@@ -3,7 +3,7 @@ import { z } from "zod";
 export const ActorSchema = z.enum(["claude", "user"]);
 export type Actor = z.infer<typeof ActorSchema>;
 
-export const SeveritySchema = z.enum(["issue", "suggestion", "question", "nit", "praise"]);
+export const SeveritySchema = z.enum(["issue", "suggestion", "question", "nit"]);
 export type Severity = z.infer<typeof SeveritySchema>;
 
 export const IssueStatusSchema = z.enum(["open", "resolved", "wontfix"]);

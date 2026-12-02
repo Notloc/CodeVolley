@@ -204,6 +204,12 @@ function registerReviewWriteRoutes(app: Hono, storeDir: string, prefix: string, 
     if (!parsed.success) return c.json({ error: parsed.error.message }, 400);
     return handled(c, () => closeReview(storeDir, parsed.data, actor));
   });
+
+  app.post(`${prefix}/reviews/:idOrTitle/reopen`, async (c) => {
+    const parsed = ReopenReviewRequestSchema.safeParse({ review: c.req.param("idOrTitle") });
+    if (!parsed.success) return c.json({ error: parsed.error.message }, 400);
+    return handled(c, () => reopenReview(storeDir, parsed.data, actor));
+  });
 }
 
 // A request may capture from any checkout of the repository this daemon
@@ -266,12 +272,6 @@ export function createApp(ws: Workspace): Hono {
 
   registerReviewWriteRoutes(app, storeDir, "/internal", "claude");
   registerReviewWriteRoutes(app, storeDir, "/api", "user");
-
-  app.post("/internal/reviews/:idOrTitle/reopen", async (c) => {
-    const parsed = ReopenReviewRequestSchema.safeParse({ review: c.req.param("idOrTitle") });
-    if (!parsed.success) return c.json({ error: parsed.error.message }, 400);
-    return handled(c, () => reopenReview(storeDir, parsed.data, "claude"));
-  });
 
   app.post("/internal/reviews/:idOrTitle/revisions", async (c) => {
     const parsed = SubmitRevisionRequestSchema.safeParse({ ...(await c.req.json()), review: c.req.param("idOrTitle") });

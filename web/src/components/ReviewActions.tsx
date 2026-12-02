@@ -74,13 +74,13 @@ export function ReviewActions({
 
           {showClose && (
             <div className="close-composer">
-              <textarea placeholder="Closing summary…" value={summary} onChange={(e) => setSummary(e.target.value)} rows={2} />
+              <textarea placeholder="Closing summary (optional)…" value={summary} onChange={(e) => setSummary(e.target.value)} rows={2} />
               <div className="composer-actions">
                 <button
                   disabled={busy}
                   onClick={async () => {
                     setBusy(true);
-                    await api.closeReview(reviewId, summary.trim());
+                    await api.closeReview(reviewId, summary.trim() || undefined);
                     setBusy(false);
                     setShowClose(false);
                     onChanged();

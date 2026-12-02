@@ -19,7 +19,6 @@
   --suggestion: #6a9cff;
   --question: #b18cff;
   --nit: #8e95a8;
-  --praise: #4cc471;
   --settled: #4cc471;
   --wontfix: #7c8296;
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 10px 30px rgba(0, 0, 0, 0.3);
@@ -53,7 +52,6 @@
   --suggestion: #2f74e0;
   --question: #8a5cf0;
   --nit: #8b92a5;
-  --praise: #2f9e4f;
   --settled: #2f9e4f;
   --wontfix: #8b92a5;
   --shadow: 0 1px 2px rgba(27, 30, 46, 0.06), 0 8px 24px rgba(27, 30, 46, 0.07);
@@ -171,28 +169,126 @@ h1 {
 }
 .back-link:hover { text-decoration: underline; }
 
-.review-picker {
-  list-style: none;
-  padding: 0;
-  margin: 1rem 0 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.3rem;
-  max-width: 600px;
-}
-.review-picker a {
+/* Overview: open reviews as cards, closed ones in their own tab. */
+.overview-head {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
-  padding: 0.6rem 0.75rem;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  text-decoration: none;
-  color: inherit;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.25rem;
+  margin-bottom: 1.25rem;
 }
-.review-picker a:hover { background: var(--bg-subtle); }
-.review-picker-title { flex: 1; font-weight: 500; }
-.review-picker-meta { font-size: 0.8rem; color: var(--text-muted); }
+.overview-sum { color: var(--muted); font-size: 0.92rem; }
+.overview-sum b { color: var(--you); }
+.range { display: flex; align-items: center; flex-wrap: wrap; gap: 0.6rem; }
+.range-dates { display: inline-flex; align-items: center; gap: 0.4rem; color: var(--muted); }
+.range-dates input {
+  font: inherit;
+  font-size: 0.85rem;
+  color: var(--ink);
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.25rem 0.5rem;
+}
+
+.review-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+  gap: 1rem;
+}
+.review-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 1rem 1.1rem 0.85rem;
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+  transition: border-color 0.15s;
+}
+.review-card:hover { border-color: var(--faint); }
+.review-card.needs-you { border-left: 3px solid var(--you); }
+.review-card.closed { box-shadow: none; background: color-mix(in srgb, var(--sheet) 55%, transparent); }
+.rc-head { display: flex; align-items: flex-start; gap: 0.6rem; }
+.rc-title {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  font-size: 1.02rem;
+  color: var(--ink);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+/* The whole card is the link; buttons sit above the stretched hit area. */
+.rc-title::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.rc-foot button, .rc-presence { position: relative; z-index: 1; }
+.rc-presence {
+  flex-shrink: 0;
+  font-size: 0.72rem;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.rc-presence::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.rc-presence.listening { color: var(--settled); background: color-mix(in srgb, var(--settled) 14%, transparent); }
+.rc-presence.working { color: var(--brand); background: var(--brand-soft); }
+.rc-presence.working::before { animation: rc-pulse 1.2s ease-in-out infinite; }
+@keyframes rc-pulse { 50% { opacity: 0.25; } }
+.rc-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.75rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.rc-bar {
+  display: flex;
+  height: 6px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--well);
+  gap: 2px;
+}
+.rc-bar span { display: block; background: var(--sev); }
+.rc-bar .seg-resolved { background: var(--settled); }
+.rc-bar .seg-wontfix { background: var(--wontfix); opacity: 0.6; }
+.rc-counts { display: flex; flex-wrap: wrap; gap: 0.25rem 0.9rem; font-size: 0.85rem; color: var(--ink); }
+.rc-counts .muted { color: var(--muted); }
+.rc-you { color: var(--you); font-weight: 500; }
+.rc-headline {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.rc-foot { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: auto; }
+.rc-foot .btn { padding: 0.25rem 0.75rem; font-size: 0.82rem; }
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 1.5rem;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  padding: 0.55rem 0.6rem 0.55rem 1rem;
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  font-size: 0.9rem;
+  max-width: calc(100vw - 2rem);
+  z-index: 20;
+}
 
 /* Which checkout (main or worktree) a review was captured from */
 .checkout-label {
@@ -397,7 +493,6 @@ button:disabled { opacity: 0.5; cursor: default; }
 .tip-suggestion { background: var(--suggestion); }
 .tip-question { background: var(--question); }
 .tip-nit { background: var(--nit); }
-.tip-praise { background: var(--praise); }
 .tip-number { color: var(--text-muted); font-size: 0.72rem; font-variant-numeric: tabular-nums; flex-shrink: 0; }
 .tip-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tree-tooltip-more { color: var(--text-muted); font-size: 0.72rem; }
@@ -647,7 +742,6 @@ a.issue-ref:hover { text-decoration: underline; }
 .sev-suggestion { --sev: var(--suggestion); }
 .sev-question { --sev: var(--question); }
 .sev-nit { --sev: var(--nit); }
-.sev-praise { --sev: var(--praise); }
 
 /* Top bar extras */
 .crumb { color: var(--muted); font-size: 0.9rem; text-decoration: none; }

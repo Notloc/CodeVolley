@@ -2,7 +2,7 @@ import { useState } from "react";
 import * as api from "../api.js";
 import type { RevisionFile, Severity, Side } from "../types.js";
 
-const SEVERITIES: Severity[] = ["issue", "suggestion", "question", "nit", "praise"];
+const SEVERITIES: Severity[] = ["issue", "suggestion", "question", "nit"];
 
 export interface DraftLocation {
   path: string;
