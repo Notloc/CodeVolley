@@ -15,8 +15,9 @@ export type ResolutionStatus = z.infer<typeof ResolutionStatusSchema>;
 
 // open → complete (the user is done reviewing; the changes are ready to land
 // on the real branch) → closed (finished with entirely). The alternative to
-// complete is reopened: reviewing is done but the changes need more work and
-// will get a new review; it tells whoever closes it out not to land them.
+// complete is reopened: reviewing is done but the change isn't approved; it
+// needs more work and will get a new review. Fixes made during the review
+// are still staged on close-out, as for complete.
 // Any state can be returned to open, and open can close directly.
 export const ReviewStatusSchema = z.enum(["open", "complete", "reopened", "closed"]);
 export type ReviewStatus = z.infer<typeof ReviewStatusSchema>;

@@ -2,7 +2,7 @@ import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promis
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { importLegacyStore, readIndex, readReview, writeReview } from "./persistence.js";
+import { importLegacyStore, readIndex, readReview, resolveReviewId, writeReview } from "./persistence.js";
 import { CURRENT_SCHEMA_VERSION, type StoredReview } from "./storage-types.js";
 
 let tmp: string;
@@ -53,6 +53,21 @@ describe("writeReview / readIndex", () => {
     expect(await readIndex(storeDir)).toMatchObject([
       { id: "rv-0001", title: "one", status: "open", createdAt: "2026-01-01T00:00:00.000Z", checkout },
     ]);
+  });
+});
+
+describe("resolveReviewId", () => {
+  it("resolves a shared title to the newest review that isn't closed, else the newest closed one", async () => {
+    await writeReview(storeDir, review("rv-old", "ticket-1", { status: "closed", createdAt: "2026-01-01T00:00:00.000Z" }));
+    await writeReview(storeDir, review("rv-mid", "ticket-1", { status: "open", createdAt: "2026-01-02T00:00:00.000Z" }));
+    await writeReview(storeDir, review("rv-new", "Ticket-1", { status: "closed", createdAt: "2026-01-03T00:00:00.000Z" }));
+    expect(await resolveReviewId(storeDir, "ticket-1")).toBe("rv-mid");
+
+    await writeReview(storeDir, review("rv-mid", "ticket-1", { status: "closed", createdAt: "2026-01-02T00:00:00.000Z" }));
+    expect(await resolveReviewId(storeDir, "ticket-1")).toBe("rv-new");
+
+    expect(await resolveReviewId(storeDir, "rv-old")).toBe("rv-old");
+    expect(await resolveReviewId(storeDir, "ticket-2")).toBeNull();
   });
 });
 

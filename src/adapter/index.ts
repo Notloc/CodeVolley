@@ -279,7 +279,7 @@ server.registerTool(
   "mark_reopened",
   {
     description:
-      "Mark a review reopened, the alternative to complete_review: reviewing is done, but the changes need more work and will get a new review once they're made. Use when the user says so in chat (the UI has its own button). Closing it out is the next step: don't land the changes; make sure the open issues record what needs to change, then close_review with a summary of what's outstanding. Not the same as reopen_review, which returns a review to open.",
+      "Mark a review reopened, the alternative to complete_review: reviewing is done, but the changes need more work and will get a new review once they're made. Use when the user says so in chat (the UI has its own button). Closing it out is the next step: the change isn't approved, but fixes made during the review still get staged on the real branch as for a complete review; make sure the open issues record what needs to change, then close_review with a summary of what's outstanding. Not the same as reopen_review, which returns a review to open.",
     inputSchema: {
       review: z.string(),
     },

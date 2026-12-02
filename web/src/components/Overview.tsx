@@ -231,7 +231,7 @@ export function Overview() {
       {tab === "active" && reopened.length > 0 && (
         <section className="bucket">
           <h2 className="bucket-title">
-            Reopened <span className="bucket-hint">needs more work; close out without landing</span>
+            Reopened <span className="bucket-hint">not approved; needs more work and a new review</span>
           </h2>
           <div className="review-cards">
             {reopened.map((r) => (

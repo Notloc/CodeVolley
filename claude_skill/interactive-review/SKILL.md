@@ -112,10 +112,10 @@ If more work turns up, `submit_revision` reopens the review automatically; other
 
 ## 8. Closing out a reopened review
 
-`reopened` is the alternative to `complete`: reviewing is over, but the changes need more work. They don't land, and this review won't continue — once the changes are made, a new review takes over. The status exists so whoever closes the review out knows which kind of close-out to do. The user marks a review reopened from the UI; if they tell you in chat instead, call `mark_reopened`. (Don't confuse it with `reopen_review`, which puts a review back to `open`.)
+`reopened` is the alternative to `complete`: reviewing is over, but the change isn't approved — it needs more work, and this review won't continue. Once the work is done, a new review takes over. The status exists so whoever closes the review out knows which kind of close-out to do. The user marks a review reopened from the UI; if they tell you in chat instead, call `mark_reopened`. (Don't confuse it with `reopen_review`, which puts a review back to `open`.)
 
 When a review is reopened (a `review_marked_reopened` event, or `list_reviews({ status: ["reopened"] })` when you're coordinating several reviews):
 
-1. Don't stage or land anything from the review's checkout.
+1. Clean up as for a complete review (§7 steps 1–2): fixes made during the review still get staged on the real branch, so the follow-up work starts from them. What a reopen withholds is approval, not the cleanup.
 2. Make sure the review's open issues say what needs to change — they're the brief for the follow-up work. Nothing should be left with `awaitingClaude: true`.
-3. `close_review` with a short summary of what needs to change before the next review (here a summary earns its place: it's the hand-off), and tell the user in chat what's outstanding and which checkout it's in.
+3. `close_review` with a short summary of what needs to change before the next review (here a summary earns its place: it's the hand-off), and tell the user in chat what's outstanding and what was staged, from where.

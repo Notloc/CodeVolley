@@ -23,7 +23,7 @@ Built in the mold of CodeCanon: a repo-local server launched via stdio MCP, an e
 
 ### Identity and persistence
 
-- Reviews get short slug ids (server-generated). Tools accept id **or** title, CodeCanon-style.
+- Reviews get short slug ids (server-generated). Tools accept id **or** title, CodeCanon-style. Titles aren't unique (each round of reviewing a branch gets a new review), so a title resolves to the newest review that isn't closed, else the newest closed one.
 - Persist everything as JSON under **`.codevolley/`** at the repo root (mirror `.codecanon/`; document that it should be gitignored).
 - The server is git-aware: it runs `git` in the repo root to capture revisions. This is what makes side-by-side rendering and re-anchoring possible without Claude shipping file contents through tool calls.
 
@@ -343,7 +343,7 @@ Every review in the repository (across all its worktrees), newest first, each wi
 { "review": "rv-a3f8" }
 ```
 
-The alternative to `complete_review`. Sets status `reopened`: reviewing is done, but the changes need more work; they don't land, and once they're made a new review takes over. The lifecycle is **open → reopened → closed**: the status tells whoever closes the review out which close-out to do — instead of landing the changes, they make sure the open issues record what needs to change, then call `close_review`, usually with a summary of what's outstanding. A reopened review stays writable. The user can mark a review reopened from the review page or the overview (event `review_marked_reopened`, actor `user`). Marking a closed review reopened is rejected; reopen it first. Not to be confused with `reopen_review`, which returns a review to `open`.
+The alternative to `complete_review`. Sets status `reopened`: reviewing is done, but the change isn't approved; it needs more work, and once that's done a new review takes over. The lifecycle is **open → reopened → closed**: the status tells whoever closes the review out which close-out to do — fixes made during the review are still staged on the real branch as for a complete review, and they also make sure the open issues record what needs to change, then call `close_review`, usually with a summary of what's outstanding. A reopened review stays writable. The user can mark a review reopened from the review page or the overview (event `review_marked_reopened`, actor `user`). Marking a closed review reopened is rejected; reopen it first. Not to be confused with `reopen_review`, which returns a review to `open`.
 
 ### `reopen_review`
 
@@ -374,7 +374,7 @@ Payloads carry enough context that Claude can usually act **without** a follow-u
 | `revision_submitted` | `{ "revision": 2 }` (Claude-actor only; excluded from the user-filtered stream). |
 | `user_done` | `{}` — the user clicked "Done for now". Signals Claude to exit the wait loop and wrap up (address anything outstanding, summarize in chat). The review stays open; it closes once it is complete and landed. |
 | `review_completed` | `{}` — the review is done and its changes are ready to land: stage them onto the real branch, then `close_review`. |
-| `review_marked_reopened` | `{}` — reviewing is done but the changes need more work: don't land them; make sure the open issues record what needs to change, then `close_review` with a summary of what's outstanding. |
+| `review_marked_reopened` | `{}` — reviewing is done but the change isn't approved: stage any fixes made during the review as for a complete one; make sure the open issues record what needs to change, then `close_review` with a summary of what's outstanding. |
 | `review_closed` | `{ "summary": "…" \| null }` |
 | `review_reopened` | `{}` — emitted both by explicit `reopen_review` and by `submit_revision`'s implicit reopen of a complete, reopened or closed review (alongside `revision_submitted`). |
 

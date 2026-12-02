@@ -144,15 +144,19 @@ export async function writeReview(storeDir: string, review: StoredReview): Promi
 }
 
 // Tools accept id or title (design doc §1). Exact id match wins; falls back
-// to an exact, case-insensitive title match. Returns null if neither hits —
-// callers turn that into the structured "unknown review" error (§6), which
-// needs the full index to list valid ids/titles.
+// to an exact, case-insensitive title match. A title can match several
+// reviews (each round of reviewing a branch gets a new one), so it resolves
+// to the newest that isn't closed, else the newest closed one. Returns null
+// if nothing hits — callers turn that into the structured "unknown review"
+// error (§6), which needs the full index to list valid ids/titles.
 export async function resolveReviewId(storeDir: string, idOrTitle: string): Promise<string | null> {
   const index = await readIndex(storeDir);
   const byId = index.find((e) => e.id === idOrTitle);
   if (byId) return byId.id;
-  const byTitle = index.find((e) => e.title.toLowerCase() === idOrTitle.toLowerCase());
-  return byTitle ? byTitle.id : null;
+  const byTitle = index
+    .filter((e) => e.title.toLowerCase() === idOrTitle.toLowerCase())
+    .sort((a, b) => Number(a.status === "closed") - Number(b.status === "closed") || b.createdAt.localeCompare(a.createdAt));
+  return byTitle[0]?.id ?? null;
 }
 
 // Recovers from a stale/corrupt index.json (e.g. hand-edited or interrupted
