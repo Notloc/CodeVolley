@@ -78,7 +78,7 @@ export function ReviewActions({
                   </button>
                   <button
                     disabled={busy}
-                    title="Reviewing is done, but the changes need more work before another round"
+                    title="Reviewing is done, but the changes need more work and a new review"
                     onClick={() => run(() => api.markReopened(reviewId))}
                   >
                     Mark reopened

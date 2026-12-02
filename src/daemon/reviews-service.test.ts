@@ -259,7 +259,7 @@ describe("completeReview", () => {
 });
 
 describe("markReopened", () => {
-  it("is the alternative to complete, recording when, and a new revision puts it back in review", async () => {
+  it("moves open → reopened → closed, recording when it was reopened", async () => {
     await markReopened(storeDir, { review }, "user");
     const [entry] = await listReviews(storeDir);
     expect(entry.status).toBe("reopened");
@@ -274,8 +274,10 @@ describe("markReopened", () => {
     expect((await stored()).status).toBe("complete");
     await markReopened(storeDir, { review }, "user");
 
-    await submitRevision(storeDir, { review, message: "changes" }, "claude");
-    expect((await stored()).status).toBe("open");
+    await closeReview(storeDir, { review }, "claude");
+    const [closed] = await listReviews(storeDir);
+    expect(closed.status).toBe("closed");
+    expect(closed.stats?.completedAt).toBeNull();
   });
 
   it("rejects a closed review until it is reopened", async () => {

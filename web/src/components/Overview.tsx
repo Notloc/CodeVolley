@@ -113,7 +113,7 @@ export function Overview() {
         .sort((a, b) => (a.stats?.completedAt ?? "").localeCompare(b.stats?.completedAt ?? "")),
     [reviews],
   );
-  // Oldest first, like completed: the queue of changes waiting on more work.
+  // Oldest first, like completed: the queue waiting to be closed out.
   const reopened = useMemo(
     () =>
       (reviews ?? [])
@@ -231,7 +231,7 @@ export function Overview() {
       {tab === "active" && reopened.length > 0 && (
         <section className="bucket">
           <h2 className="bucket-title">
-            Reopened <span className="bucket-hint">needs more work before another round</span>
+            Reopened <span className="bucket-hint">needs more work; close out without landing</span>
           </h2>
           <div className="review-cards">
             {reopened.map((r) => (

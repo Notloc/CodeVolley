@@ -335,7 +335,7 @@ function ReviewView({ id }: { id: string }) {
 
           {review.status === "reopened" && (
             <div className="closed-banner reopened-banner">
-              Review reopened — the changes need more work. Submitting the next revision puts it back in review.
+              Review reopened — the changes need more work and will get a new review. Close it once it's been closed out.
             </div>
           )}
 

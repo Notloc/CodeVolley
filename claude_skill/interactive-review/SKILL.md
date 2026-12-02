@@ -9,7 +9,7 @@ A collaborative review session: findings are delivered as **issues** in the Code
 
 **Prerequisite**: the CodeVolley MCP server tools (`mcp__codevolley__*`). If they aren't available, stop and tell the user the CodeVolley server isn't connected — don't fall back to a report-style review unless they ask.
 
-Tools beyond the core loop: `list_reviews` (every review in the repo with its checkout and state — see §7), `complete_review` (mark the review done and its changes ready to land), `mark_reopened` (the alternative: mark it done but needing more work — see §8), `reopen_review` (return a complete, reopened or closed review to open), `focus_issue` (mark the issue you're actively working — see §4), `reopen_issue`, and `edit_comment` — use the latter sparingly: editing one of your comments **truncates every later comment on the issue**, including the user's. Prefer a fresh `comment` to correct yourself; only edit when nothing follows the comment.
+Tools beyond the core loop: `list_reviews` (every review in the repo with its checkout and state — see §7), `complete_review` (mark the review done and its changes ready to land), `mark_reopened` (the alternative: mark it done, but the changes need more work — see §8), `reopen_review` (return a complete, reopened or closed review to open), `focus_issue` (mark the issue you're actively working — see §4), `reopen_issue`, and `edit_comment` — use the latter sparingly: editing one of your comments **truncates every later comment on the issue**, including the user's. Prefer a fresh `comment` to correct yourself; only edit when nothing follows the comment.
 
 **Methodology source**: Read [references/review-methodology.md](references/review-methodology.md) before starting. It defines *what to look for* — Pass 1 (technical rules) and Pass 2 (semantics subagent). This SKILL.md defines how findings are delivered and what happens after.
 
@@ -80,7 +80,7 @@ Handle each user event:
 - **Rapid status flapping** (resolve→reopen→wontfix in seconds) is usually the user clicking around, not a signal — act on the final state only.
 - **`user_done`** — exit the loop and wrap up (§6).
 - **`review_completed`** — the user is done reviewing and the changes should land. Exit the loop and follow §7.
-- **`review_marked_reopened`** — the user is done reviewing this round, but the changes need more work. Exit the loop and follow §8.
+- **`review_marked_reopened`** — the user is done reviewing, but the changes need more work. Exit the loop and follow §8.
 
 **Fix requests.** The UI has an **"Ask Claude to fix it" button** that posts a canned comment asking you to take the obvious action and resolve the issue. Treat it like any freehand "fix it" / "go ahead": make the edit. But the button promises an *obvious* action — if there isn't one (several defensible approaches, a tradeoff the user should weigh, or the fix would ripple beyond the issue's scope), don't guess: comment with the options and your recommendation, keep the issue open, and wait for their pick. A wrong guess costs a fix-resubmit-revert cycle; a one-reply question costs seconds.
 
@@ -96,11 +96,11 @@ In a fresh session (or after idle-stop), `get_review` reconstructs everything: i
 
 ## 6. Wrapping up
 
-On `user_done` ("Done for now" — the user is stepping away): resolve or explicitly hand off any outstanding open issues (a comment noting what's still unaddressed), make sure no issue is left with `awaitingClaude: true`, then exit the loop and wrap up in chat with finding counts by status and what was fixed across revisions. Leave the review open — don't close it here. It closes after it's been marked complete and its changes have landed (§7), or when the user closes it themselves. If you do close one, the summary is optional: the outcome usually already lives in the PR, ticket, or issue resolutions, so only pass one when it adds something those don't.
+On `user_done` ("Done for now" — the user is stepping away): resolve or explicitly hand off any outstanding open issues (a comment noting what's still unaddressed), make sure no issue is left with `awaitingClaude: true`, then exit the loop and wrap up in chat with finding counts by status and what was fixed across revisions. Leave the review open — don't close it here. It closes after it's been marked complete or reopened and closed out (§7, §8), or when the user closes it themselves. If you do close one, the summary is optional: the outcome usually already lives in the PR, ticket, or issue resolutions, so only pass one when it adds something those don't.
 
 ## 7. Landing a complete review
 
-A review's lifecycle is **open → complete → closed** (or **open → reopened**, §8). `complete` means reviewing is over and the changes in the review's checkout are ready to go onto the real branch; `closed` means that's done (or the work was abandoned). The user marks a review complete from the UI; if they tell you in chat instead, call `complete_review`.
+A review's lifecycle is **open → complete → closed**, or **open → reopened → closed** (§8). `complete` means reviewing is over and the changes in the review's checkout are ready to go onto the real branch; `closed` means the review is finished with entirely — closed out, or abandoned. The user marks a review complete from the UI; if they tell you in chat instead, call `complete_review`.
 
 When a review is complete (a `review_completed` event, or `list_reviews({ status: ["complete"] })` when you're coordinating several reviews):
 
@@ -110,12 +110,12 @@ When a review is complete (a `review_completed` event, or `list_reviews({ status
 
 If more work turns up, `submit_revision` reopens the review automatically; otherwise use `reopen_review`.
 
-## 8. A reopened review
+## 8. Closing out a reopened review
 
-`reopened` is the alternative to `complete`: the user has finished this round of reviewing and the changes need more work before another round. Nothing lands. The user marks it from the UI; if they tell you in chat instead, call `mark_reopened`. (Don't confuse it with `reopen_review`, which just puts a review back to `open`.)
+`reopened` is the alternative to `complete`: reviewing is over, but the changes need more work. They don't land, and this review won't continue — once the changes are made, a new review takes over. The status exists so whoever closes the review out knows which kind of close-out to do. The user marks a review reopened from the UI; if they tell you in chat instead, call `mark_reopened`. (Don't confuse it with `reopen_review`, which puts a review back to `open`.)
 
-On `review_marked_reopened` (or a `reopened` review in `list_reviews`):
+When a review is reopened (a `review_marked_reopened` event, or `list_reviews({ status: ["reopened"] })` when you're coordinating several reviews):
 
-1. Exit the loop. The review's open issues are the work still to do.
-2. Wrap up in chat as in §6, listing the open issues that need changes. Make the changes yourself only if the user asked you to.
-3. Once the changes are made, `submit_revision` puts the review back to `open` for the next round, and the loop resumes as usual.
+1. Don't stage or land anything from the review's checkout.
+2. Make sure the review's open issues say what needs to change — they're the brief for the follow-up work. Nothing should be left with `awaitingClaude: true`.
+3. `close_review` with a short summary of what needs to change before the next review (here a summary earns its place: it's the hand-off), and tell the user in chat what's outstanding and which checkout it's in.

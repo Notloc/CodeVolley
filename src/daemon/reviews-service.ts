@@ -537,7 +537,7 @@ export async function completeReview(storeDir: string, req: CompleteReviewReques
 }
 
 // The alternative to complete: reviewing is done, but the changes need more
-// work first. The next submitted revision puts the review back in review.
+// work and will get a new review. Closing it out doesn't land them.
 export async function markReopened(storeDir: string, req: MarkReopenedRequest, actor: Actor): Promise<MarkReopenedResponse> {
   const id = await finishReview(storeDir, req.review, actor, "reopened", "review_marked_reopened");
   return { review: id, status: "reopened" };

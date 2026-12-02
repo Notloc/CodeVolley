@@ -41,7 +41,7 @@ server.registerTool(
   "list_reviews",
   {
     description:
-      "List the repository's reviews with a summary of each: status, the checkout (main or worktree path) it was captured from, issue counts, and when it was completed, marked reopened or closed. Use it to find `complete` reviews whose changes are waiting to land, and `reopened` ones whose changes need more work.",
+      "List the repository's reviews with a summary of each: status, the checkout (main or worktree path) it was captured from, issue counts, and when it was completed, marked reopened or closed. Use it to find `complete` reviews whose changes are waiting to land, and `reopened` ones waiting to be closed out without landing.",
     inputSchema: {
       status: z
         .array(z.enum(["open", "complete", "reopened", "closed"]))
@@ -279,7 +279,7 @@ server.registerTool(
   "mark_reopened",
   {
     description:
-      "Mark a review reopened, the alternative to complete_review: reviewing is done, but the changes need more work before they can land. Use when the user says so in chat (the UI has its own button). The review's open issues are the work to do; submitting the next revision puts it back in review. Not the same as reopen_review, which returns a review to open.",
+      "Mark a review reopened, the alternative to complete_review: reviewing is done, but the changes need more work and will get a new review once they're made. Use when the user says so in chat (the UI has its own button). Closing it out is the next step: don't land the changes; make sure the open issues record what needs to change, then close_review with a summary of what's outstanding. Not the same as reopen_review, which returns a review to open.",
     inputSchema: {
       review: z.string(),
     },
